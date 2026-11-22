@@ -12,6 +12,20 @@ export default defineConfig({
   plugins: [
     react(),
     tailwindcss(),
+    {
+      name: 'disable-hmr-client-websocket',
+      apply: 'serve',
+      enforce: 'post',
+      transform(code, id) {
+        if (id.includes('vite/dist/client/client.mjs') || id.endsWith('/@vite/client')) {
+          return code.replace(
+            /let wsTransport = createWebSocketModuleRunnerTransport\(\{[\s\S]*?\}\);/,
+            'let wsTransport = { async connect() {}, async disconnect() {}, send() {} };'
+          );
+        }
+        return null;
+      },
+    },
     VitePWA({
       registerType: 'autoUpdate',
       injectRegister: 'auto',
@@ -114,6 +128,7 @@ export default defineConfig({
   server: {
     port: 3000,
     host: '0.0.0.0',
+    ws: false,
     hmr: false,
   },
 });
