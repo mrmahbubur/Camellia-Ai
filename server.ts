@@ -78,7 +78,7 @@ app.use(
     return callback(null, { origin: false });
   })
 );
-app.use(express.json({ limit: '15mb' }));
+app.use(express.json({ limit: '25mb' }));
 
 const DEFAULT_SYSTEM_INSTRUCTION = `You are Camellia AI, the helpful AI assistant of M R S, powered by Google Gemini.
 Your capabilities and behavior:
@@ -313,6 +313,13 @@ const MAX_MESSAGE_CHARS = 64000;
 const MAX_HISTORY_TURNS = 80;
 
 app.post('/api/chat/stream', async (req: Request, res: Response) => {
+  const ip = req.ip || req.socket.remoteAddress || 'unknown';
+  const rateCheck = checkRateLimit(`chat_${ip}`, 120, 60000);
+  if (!rateCheck.allowed) {
+    return res.status(429).json({
+      error: `Too many requests right now. Please wait ${rateCheck.retryAfter}s and try again.`,
+    });
+  }
 
   const {
     message,
@@ -545,6 +552,13 @@ async function startServer() {
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`Camellia AI server running on http://localhost:${PORT}`);
+    if (process.env.OPENROUTER_API_KEY || process.env.ANTHROPIC_API_KEY) {
+      setTimeout(() => {
+        refreshCatalogueFromProviders().catch((err) => {
+          console.warn('[MODEL REGISTRY] Startup refresh warning:', err?.message || err);
+        });
+      }, 1500).unref?.();
+    }
     startScheduledCatalogueRefresh();
   });
 }

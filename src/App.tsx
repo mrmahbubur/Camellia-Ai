@@ -17,7 +17,7 @@ import {
   DEFAULT_USER_SETTINGS,
   normalizeModelId
 } from './types/chat';
-import { getApiUrl, isJsonResponse } from './utils/api';
+import { getApiUrl, isJsonResponse, getApiBaseUrl, verifySameOriginBackend } from './utils/api';
 
 const SESSIONS_STORAGE_KEY = 'camellia_chat_sessions';
 const ACTIVE_SESSION_STORAGE_KEY = 'camellia_active_session_id';
@@ -220,17 +220,8 @@ export function App() {
   const abortControllerRef = useRef<AbortController | null>(null);
 
   const fetchModelCatalogue = useCallback(async () => {
-    try {
-      const qs = settings.freeModelsOnly ? '?freeOnly=1' : '';
-      const res = await fetch(getApiUrl(`/api/models${qs}`));
-      if (!res.ok || !isJsonResponse(res)) {
-        if (res.status === 404 || res.status === 405 || (res.headers.get('content-type') || '').toLowerCase().includes('text/html')) {
-          setBackendUnavailable(true);
-        }
-        return;
-      }
+    const applyModelsData = (data: ModelCatalogResponse) => {
       setBackendUnavailable(false);
-      const data = (await res.json()) as ModelCatalogResponse;
       setEnforceFreeModelsOnly(Boolean(data?.enforceFreeModelsOnly));
       if (!Array.isArray(data?.models)) return;
       setCatalogModels(data.models);
@@ -246,8 +237,37 @@ export function App() {
           model: normalizeModelId(prev.model, approvedIds, nextDefault)
         };
       });
+    };
+
+    const qs = settings.freeModelsOnly ? '?freeOnly=1' : '';
+    try {
+      const res = await fetch(getApiUrl(`/api/models${qs}`));
+      if (res.ok && isJsonResponse(res)) {
+        applyModelsData((await res.json()) as ModelCatalogResponse);
+        return;
+      }
+      if (getApiBaseUrl() && (await verifySameOriginBackend())) {
+        const retryRes = await fetch(getApiUrl(`/api/models${qs}`));
+        if (retryRes.ok && isJsonResponse(retryRes)) {
+          applyModelsData((await retryRes.json()) as ModelCatalogResponse);
+          return;
+        }
+      }
+      if (res.status === 404 || res.status === 405 || (res.headers.get('content-type') || '').toLowerCase().includes('text/html')) {
+        setBackendUnavailable(true);
+      }
     } catch {
-      // keep existing models on network interruption
+      if (getApiBaseUrl() && (await verifySameOriginBackend())) {
+        try {
+          const retryRes = await fetch(getApiUrl(`/api/models${qs}`));
+          if (retryRes.ok && isJsonResponse(retryRes)) {
+            applyModelsData((await retryRes.json()) as ModelCatalogResponse);
+            return;
+          }
+        } catch {
+          // ignore
+        }
+      }
     }
   }, [settings.freeModelsOnly]);
 
@@ -389,11 +409,14 @@ export function App() {
     setActiveSessionId(newSession.id);
   };
 
+  const handleNewChatRef = useRef(handleNewChat);
+  handleNewChatRef.current = handleNewChat;
+
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
         e.preventDefault();
-        handleNewChat();
+        handleNewChatRef.current();
       }
       if (e.key === 'Escape') {
         setIsSettingsOpen(false);
@@ -405,7 +428,7 @@ export function App() {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  });
+  }, []);
 
   const handleDeleteSession = (id: string) => {
     setSessions((prev) => {
@@ -596,18 +619,22 @@ export function App() {
     setIsStreaming(true);
     abortControllerRef.current = new AbortController();
 
-    const historyPayload = baseMessages
-      .filter((m) => !m.error && (m.text.trim() || (m.attachments && m.attachments.length > 0)))
-      .map((m) => ({
+    const validHistory = baseMessages.filter(
+      (m) => !m.error && (m.text.trim() || (m.attachments && m.attachments.length > 0))
+    );
+    const historyPayload = validHistory.map((m, idx) => {
+      const keepBinary = idx >= validHistory.length - 4;
+      return {
         role: m.role === 'user' ? 'user' : 'model',
         text: m.text,
         attachments: m.attachments?.map((a) => ({
           name: a.name,
           type: a.type,
-          data: a.data,
+          data: keepBinary ? a.data : undefined,
           textContent: a.textContent
         }))
-      }));
+      };
+    });
 
     try {
       const response = await fetch(getApiUrl('/api/chat/stream'), {

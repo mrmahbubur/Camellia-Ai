@@ -21,7 +21,7 @@ Express Backend (server.ts + server/modelRegistry.ts + server/providers.ts)
   - Unapproved (`needs_review`) or `disabled`/`retired` models are blocked at `/api/chat/stream` with HTTP `403`.
   - Free-tier requests never fall back silently to paid models; `updateRegistrySettings` explicitly rejects setting a paid model as `fallbackModelId`.
   - Paid models enforce a configurable `dailySpendCapUsd` and return HTTP `429` if reached.
-- **Input & History Bounds:** `/api/chat/stream` enforces per-IP rate limiting (30 req/min), validates message types and length (max 32,000 characters), limits attachment count, and caps conversation history to the 40 most recent turns.
+- **Input & History Bounds:** `/api/chat/stream` enforces per-IP rate limiting (120 req/min), validates message types and length (max 64,000 characters), limits attachment count, and caps conversation history to the 80 most recent turns.
 
 ## Dynamic Governance vs. Redeploy-Required Changes
 

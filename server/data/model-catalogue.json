@@ -5,8 +5,8 @@
   "maxOutputTokens": 16384,
   "dailySpendCapUsd": 5,
   "estimatedSpendTodayUsd": 0,
-  "spendDate": "2026-11-14",
-  "lastRefreshedAt": "2026-11-14T11:09:37.650Z",
+  "spendDate": "2026-11-21",
+  "lastRefreshedAt": "2026-11-21T03:17:00.000Z",
   "models": [
     {
       "id": "gemini-4-hydrogen",

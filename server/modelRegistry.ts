@@ -443,7 +443,8 @@ export async function refreshCatalogueFromProviders(): Promise<{
         const data = (await resp.json()) as {
           data?: Array<{ id: string; name?: string; pricing?: { prompt?: string; completion?: string } }>;
         };
-        let orAdded = 0;
+        let freeAdded = 0;
+        let nonFreeAdded = 0;
         for (const m of data.data || []) {
           if (!m.id || isRetiredOrUnsupported(m.id) || existingIds.has(m.id)) continue;
 
@@ -468,11 +469,15 @@ export async function refreshCatalogueFromProviders(): Promise<{
               ? 'paid'
               : 'unverified';
 
-          if (pricingTier !== 'free' && orAdded >= 6) continue;
-          if (orAdded >= 12) break;
+          if (pricingTier === 'free') {
+            if (freeAdded >= 8) continue;
+            freeAdded += 1;
+          } else {
+            if (nonFreeAdded >= 4) continue;
+            nonFreeAdded += 1;
+          }
           existingIds.add(m.id);
           discoveredCount += 1;
-          orAdded += 1;
           store.models.push({
             id: m.id,
             provider: 'openrouter',
@@ -485,7 +490,7 @@ export async function refreshCatalogueFromProviders(): Promise<{
                   : 'OpenRouter · Price not verified',
             description:
               pricingTier === 'free'
-                ? 'Verified free-tier OpenRouter model ready for use.'
+                ? 'Discovered verified free-tier OpenRouter model (awaiting admin review).'
                 : 'Discovered from OpenRouter catalogue (awaiting admin review).',
             pricingTier,
             pricingNote:
@@ -494,7 +499,7 @@ export async function refreshCatalogueFromProviders(): Promise<{
                 : pricingTier === 'paid'
                   ? 'Paid OpenRouter usage'
                   : 'Price not verified (confirmation required)',
-            status: pricingTier === 'free' ? 'approved' : 'needs_review',
+            status: 'needs_review',
             capabilities: { streaming: true, searchGrounding: false, thinking: false, multimodal: false },
             discoveredAt: now,
           });

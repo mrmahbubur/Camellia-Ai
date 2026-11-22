@@ -53,13 +53,32 @@ export const Message: React.FC<MessageProps> = ({
     };
   }, [isSpeaking]);
 
-  const handleCopy = () => {
+  const handleCopy = async () => {
     let textToCopy = message.text;
     if (message.sources && message.sources.length > 0) {
       const refs = message.sources.map((s) => `[${s.index}] ${s.title} - ${s.uri}`).join('\n');
       textToCopy += `\n\nSources:\n${refs}`;
     }
-    navigator.clipboard.writeText(textToCopy);
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(textToCopy);
+      } else {
+        throw new Error('Clipboard API unavailable');
+      }
+    } catch {
+      try {
+        const el = document.createElement('textarea');
+        el.value = textToCopy;
+        el.style.position = 'fixed';
+        el.style.opacity = '0';
+        document.body.appendChild(el);
+        el.select();
+        document.execCommand('copy');
+        document.body.removeChild(el);
+      } catch {
+        // ignore if copy blocked
+      }
+    }
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };

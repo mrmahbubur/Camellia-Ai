@@ -1,13 +1,24 @@
 const BACKEND_STORAGE_KEY = 'camellia_api_base_url';
 
+let runtimeFallbackToSameOrigin = false;
+
+export function isStaticOnlyHost(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    const host = parsed.hostname.toLowerCase();
+    return host === 'github.io' || host.endsWith('.github.io');
+  } catch {
+    return false;
+  }
+}
+
 function normalizeBaseUrl(raw?: string | null): string {
   if (!raw || typeof raw !== 'string') return '';
   const trimmed = raw.trim().replace(/\/+$/, '');
   if (!trimmed) return '';
-  if (/^https?:\/\//i.test(trimmed)) {
-    return trimmed;
-  }
-  return '';
+  if (!/^https?:\/\//i.test(trimmed)) return '';
+  if (isStaticOnlyHost(trimmed)) return '';
+  return trimmed;
 }
 
 function initBaseUrlFromQuery(): string {
@@ -19,6 +30,7 @@ function initBaseUrlFromQuery(): string {
       const normalized = normalizeBaseUrl(paramVal);
       if (normalized) {
         localStorage.setItem(BACKEND_STORAGE_KEY, normalized);
+        runtimeFallbackToSameOrigin = false;
         return normalized;
       }
     }
@@ -39,18 +51,25 @@ export function getStoredApiBaseUrl(): string {
   const fromQuery = initBaseUrlFromQuery();
   if (fromQuery) return fromQuery;
   try {
-    return normalizeBaseUrl(localStorage.getItem(BACKEND_STORAGE_KEY));
+    const raw = localStorage.getItem(BACKEND_STORAGE_KEY);
+    if (raw && isStaticOnlyHost(raw)) {
+      localStorage.removeItem(BACKEND_STORAGE_KEY);
+      return '';
+    }
+    return normalizeBaseUrl(raw);
   } catch {
     return '';
   }
 }
 
 export function getApiBaseUrl(): string {
+  if (runtimeFallbackToSameOrigin) return '';
   return getStoredApiBaseUrl() || getEnvApiBaseUrl();
 }
 
 export function setApiBaseUrl(url: string): string {
   const normalized = normalizeBaseUrl(url);
+  runtimeFallbackToSameOrigin = false;
   if (typeof window !== 'undefined') {
     try {
       if (normalized) {
@@ -76,10 +95,31 @@ export function isJsonResponse(response: Response): boolean {
   return contentType.toLowerCase().includes('application/json');
 }
 
+export async function verifySameOriginBackend(): Promise<boolean> {
+  try {
+    const res = await fetch('/api/health', { method: 'GET' });
+    if (!res.ok || !isJsonResponse(res)) return false;
+    const data = await res.json();
+    if (data?.status === 'ok') {
+      runtimeFallbackToSameOrigin = true;
+      return true;
+    }
+  } catch {
+    // Same-origin does not serve the Express API
+  }
+  return false;
+}
+
 export async function testBackendConnection(customBase?: string): Promise<{
   ok: boolean;
   message: string;
 }> {
+  if (customBase && isStaticOnlyHost(customBase.trim())) {
+    return {
+      ok: false,
+      message: 'GitHub Pages (*.github.io) only serves static files. Enter your Express server URL (e.g. Cloud Run, Render, or localhost:3000).',
+    };
+  }
   try {
     const targetUrl = getApiUrl('/api/health', customBase);
     const res = await fetch(targetUrl, { method: 'GET' });

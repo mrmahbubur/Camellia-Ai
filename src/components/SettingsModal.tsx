@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { X, Settings, Brain, Globe, Terminal, RotateCcw, Search, ShieldCheck, Server, CheckCircle2, AlertCircle } from 'lucide-react';
 import { UserSettings, DEFAULT_USER_SETTINGS } from '../types/chat';
-import { getStoredApiBaseUrl, getEnvApiBaseUrl, setApiBaseUrl, testBackendConnection } from '../utils/api';
+import { getStoredApiBaseUrl, getEnvApiBaseUrl, setApiBaseUrl, testBackendConnection, isStaticOnlyHost } from '../utils/api';
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -39,6 +39,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
+    if (backendUrl.trim() && isStaticOnlyHost(backendUrl.trim())) {
+      setBackendTestResult({
+        ok: false,
+        message: 'GitHub Pages (*.github.io) only serves static files. Enter your Express backend URL or leave empty.'
+      });
+      return;
+    }
     const prevStored = getStoredApiBaseUrl();
     const nextStored = setApiBaseUrl(backendUrl);
     onSaveSettings(formData);

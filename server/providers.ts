@@ -247,9 +247,11 @@ export async function streamFromProvider(params: {
     const { controller, cleanup } = composeAbortSignal(abortSignal);
     const config: any = {
       systemInstruction,
-      maxOutputTokens,
       abortSignal: controller.signal,
     };
+    if (maxOutputTokens > 0 && maxOutputTokens < 16384) {
+      config.maxOutputTokens = maxOutputTokens;
+    }
     if (modelEntry.capabilities.thinking) {
       config.thinkingConfig = { thinkingLevel: mapThinkingLevel(thinkingLevel) };
     }
