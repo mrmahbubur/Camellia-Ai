@@ -443,9 +443,19 @@ export async function refreshCatalogueFromProviders(): Promise<{
         const data = (await resp.json()) as {
           data?: Array<{ id: string; name?: string; pricing?: { prompt?: string; completion?: string } }>;
         };
+        const rawList = Array.isArray(data.data) ? [...data.data] : [];
+        rawList.sort((a, b) => {
+          const aFree = a.id?.endsWith(':free') ? 0 : 1;
+          const bFree = b.id?.endsWith(':free') ? 0 : 1;
+          if (aFree !== bFree) return aFree - bFree;
+          const aPop = /deepseek|llama|qwen|mistral/i.test(a.id || '') ? 0 : 1;
+          const bPop = /deepseek|llama|qwen|mistral/i.test(b.id || '') ? 0 : 1;
+          return aPop - bPop;
+        });
+
         let freeAdded = 0;
         let nonFreeAdded = 0;
-        for (const m of data.data || []) {
+        for (const m of rawList) {
           if (!m.id || isRetiredOrUnsupported(m.id) || existingIds.has(m.id)) continue;
 
           const hasNumericPrice =

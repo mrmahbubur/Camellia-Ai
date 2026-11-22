@@ -1,7 +1,26 @@
 import React, { useState, useEffect } from 'react';
-import { X, Settings, Brain, Globe, Terminal, RotateCcw, Search, ShieldCheck, Server, CheckCircle2, AlertCircle } from 'lucide-react';
-import { UserSettings, DEFAULT_USER_SETTINGS } from '../types/chat';
-import { getStoredApiBaseUrl, getEnvApiBaseUrl, setApiBaseUrl, testBackendConnection, isStaticOnlyHost } from '../utils/api';
+import {
+  X,
+  Settings,
+  Brain,
+  Globe,
+  Terminal,
+  RotateCcw,
+  Search,
+  ShieldCheck,
+  Server,
+  CheckCircle2,
+  AlertCircle,
+  Lock
+} from 'lucide-react';
+import { UserSettings, DEFAULT_USER_SETTINGS, getSystemTheme } from '../types/chat';
+import {
+  getStoredApiBaseUrl,
+  getEnvApiBaseUrl,
+  setApiBaseUrl,
+  testBackendConnection,
+  isStaticOnlyHost
+} from '../utils/api';
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -42,7 +61,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     if (backendUrl.trim() && isStaticOnlyHost(backendUrl.trim())) {
       setBackendTestResult({
         ok: false,
-        message: 'GitHub Pages (*.github.io) only serves static files. Enter your Express backend URL or leave empty.'
+        message: 'GitHub Pages (*.github.io) only serves static files. Enter your Render/Express backend URL or leave empty.'
       });
       return;
     }
@@ -66,7 +85,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const handleReset = () => {
     setFormData({
       ...DEFAULT_USER_SETTINGS,
-      theme: formData.theme,
+      theme: getSystemTheme(),
+      themePreferenceSet: false,
       threeDView: formData.threeDView
     });
     setBackendUrl('');
@@ -77,66 +97,73 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Assistant Settings"
       className={`fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/65 ${
         is3DView ? '' : 'backdrop-blur-xs'
       }`}
     >
-      <div className="w-full max-w-lg rounded-2xl bg-white dark:bg-[#0E1522] border border-slate-200 dark:border-white/12 shadow-2xl p-5 sm:p-6 space-y-5 text-slate-900 dark:text-slate-100 max-h-[92dvh] overflow-y-auto">
-        <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-white/10">
+      <div className="w-full max-w-lg rounded-2xl bg-[var(--surface)] border border-[var(--border)] shadow-2xl p-5 sm:p-6 space-y-5 text-[var(--text)] max-h-[92dvh] overflow-y-auto">
+        <div className="flex items-center justify-between pb-3 border-b border-[var(--border)]">
           <div className="flex items-center gap-2.5">
-            <div className="p-2 rounded-xl bg-teal-500/15 border border-teal-500/30 text-teal-600 dark:text-teal-400">
+            <div className="p-2 rounded-xl bg-[var(--accent-soft)] border border-[var(--accent)]/30 text-[var(--accent)]">
               <Settings className="w-5 h-5" />
             </div>
             <div>
               <h2 className="text-base sm:text-lg font-bold tracking-tight">Assistant Settings</h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400">Configure reasoning depth, model safety, and instructions</p>
+              <p className="text-xs text-[var(--muted)]">Customize instructions, reasoning depth, and backend connection</p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close settings"
-            className="p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-white/10 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition-colors cursor-pointer"
+            className="min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 flex items-center justify-center rounded-xl hover:bg-[var(--surface-elevated)] text-[var(--muted)] hover:text-[var(--text)] transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         <form onSubmit={handleSave} className="space-y-5">
-          {/* Custom System Instruction */}
+          {/* My Instructions */}
           <div className="space-y-1.5">
-            <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
-              <Terminal className="w-3.5 h-3.5 text-teal-500" />
-              <span>Custom System Instructions</span>
+            <label
+              htmlFor="camellia-my-instructions"
+              className="text-xs font-semibold text-[var(--text)] flex items-center gap-1.5"
+            >
+              <Terminal className="w-3.5 h-3.5 text-[var(--accent)]" />
+              <span>My instructions</span>
             </label>
             <textarea
+              id="camellia-my-instructions"
               rows={3}
               value={formData.systemInstruction}
               onChange={(e) => setFormData({ ...formData, systemInstruction: e.target.value })}
-              placeholder="e.g. Answer concisely with practical examples and clear trade-offs."
-              className="w-full bg-slate-50 dark:bg-[#080C14] border border-slate-300 dark:border-white/12 rounded-xl p-3 text-xs sm:text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:border-teal-500 leading-relaxed"
+              placeholder="e.g. Always keep examples concise in TypeScript and summarize key trade-offs first."
+              className="w-full bg-[var(--bg)] border border-[var(--border)] rounded-xl p-3 text-xs sm:text-sm text-[var(--text)] focus:outline-none focus:border-[var(--accent)] leading-relaxed"
             />
-            <p className="text-[11px] text-slate-500 dark:text-slate-400">
-              Applied across all conversation turns when set.
+            <p className="text-[11px] text-[var(--muted)]">
+              Applied alongside your selected Assistant Mode across all replies.
             </p>
           </div>
 
           {/* Reasoning Depth */}
           <div className="space-y-2">
-            <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
-              <Brain className="w-3.5 h-3.5 text-teal-500" />
+            <label className="text-xs font-semibold text-[var(--text)] flex items-center gap-1.5">
+              <Brain className="w-3.5 h-3.5 text-[var(--accent)]" />
               <span>Reasoning Depth (Thinking Models)</span>
             </label>
-            <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-slate-100 dark:bg-[#080C14] border border-slate-200 dark:border-white/10">
+            <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-[var(--bg)] border border-[var(--border)]">
               {(['low', 'medium', 'high'] as const).map((lvl) => (
                 <button
                   key={lvl}
                   type="button"
                   onClick={() => setFormData({ ...formData, thinkingLevel: lvl })}
-                  className={`py-2 px-3 rounded-lg text-xs font-medium capitalize transition-all cursor-pointer whitespace-nowrap ${
+                  className={`min-h-10 py-2 px-3 rounded-lg text-xs font-medium capitalize transition-all cursor-pointer whitespace-nowrap ${
                     formData.thinkingLevel === lvl
-                      ? 'bg-white dark:bg-[#182235] text-slate-900 dark:text-white shadow-xs'
-                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                      ? 'bg-[var(--surface)] text-[var(--text)] shadow-xs border border-[var(--border)]'
+                      : 'text-[var(--muted)] hover:text-[var(--text)]'
                   }`}
                 >
                   {lvl === 'low' ? 'Low · Fast' : lvl === 'medium' ? 'Medium · Balanced' : 'High · Deep'}
@@ -146,14 +173,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
 
           {/* Free Models Only Enforcement */}
-          <div className="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-slate-50 dark:bg-[#080C14] border border-slate-200 dark:border-white/10">
+          <div className="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-[var(--bg)] border border-[var(--border)]">
             <div className="flex items-start gap-2.5">
-              <ShieldCheck className="w-4 h-4 text-teal-500 mt-0.5 shrink-0" />
+              <ShieldCheck className="w-4 h-4 text-[var(--accent)] mt-0.5 shrink-0" />
               <div>
-                <div className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-slate-100">
+                <div className="text-xs sm:text-sm font-semibold text-[var(--text)]">
                   Free Models Only (Server-Enforced)
                 </div>
-                <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                <div className="text-[11px] text-[var(--muted)]">
                   {enforceFreeModelsOnly
                     ? 'Locked on by the server administrator.'
                     : 'Restricts model selection and server routing to verified free-tier models.'}
@@ -168,7 +195,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               onClick={() => setFormData({ ...formData, freeModelsOnly: !formData.freeModelsOnly })}
               className={`w-11 h-6 rounded-full transition-colors p-0.5 shrink-0 ${
                 enforceFreeModelsOnly ? 'cursor-not-allowed opacity-70' : 'cursor-pointer'
-              } ${effectiveFreeOnly ? 'bg-teal-500' : 'bg-slate-300 dark:bg-slate-700'}`}
+              } ${effectiveFreeOnly ? 'bg-[var(--accent)]' : 'bg-slate-300 dark:bg-slate-700'}`}
             >
               <div
                 className={`w-5 h-5 rounded-full bg-white shadow-xs transition-transform ${
@@ -179,15 +206,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
 
           {/* Live Google Search Grounding Default */}
-          <div className="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-slate-50 dark:bg-[#080C14] border border-slate-200 dark:border-white/10">
+          <div className="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-[var(--bg)] border border-[var(--border)]">
             <div className="flex items-start gap-2.5">
-              <Search className="w-4 h-4 text-teal-500 mt-0.5 shrink-0" />
+              <Search className="w-4 h-4 text-[var(--accent)] mt-0.5 shrink-0" />
               <div>
-                <div className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-slate-100">
-                  Live Google Search Grounding
+                <div className="text-xs sm:text-sm font-semibold text-[var(--text)]">
+                  Search the Web (Google Grounding)
                 </div>
-                <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Retrieve live web facts and source citations on supported Gemini models.
+                <div className="text-[11px] text-[var(--muted)]">
+                  Retrieve live web facts and clickable source chips on supported Gemini models.
                 </div>
               </div>
             </div>
@@ -197,7 +224,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               aria-checked={formData.webSearchEnabled}
               onClick={() => setFormData({ ...formData, webSearchEnabled: !formData.webSearchEnabled })}
               className={`w-11 h-6 rounded-full transition-colors p-0.5 cursor-pointer shrink-0 ${
-                formData.webSearchEnabled ? 'bg-teal-500' : 'bg-slate-300 dark:bg-slate-700'
+                formData.webSearchEnabled ? 'bg-[var(--accent)]' : 'bg-slate-300 dark:bg-slate-700'
               }`}
             >
               <div
@@ -210,14 +237,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
           {/* Reply Language Option */}
           <div className="space-y-1.5">
-            <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
-              <Globe className="w-3.5 h-3.5 text-teal-500" />
+            <label
+              htmlFor="camellia-reply-language"
+              className="text-xs font-semibold text-[var(--text)] flex items-center gap-1.5"
+            >
+              <Globe className="w-3.5 h-3.5 text-[var(--accent)]" />
               <span>Reply Language</span>
             </label>
             <select
+              id="camellia-reply-language"
               value={formData.language}
               onChange={(e) => setFormData({ ...formData, language: e.target.value as UserSettings['language'] })}
-              className="w-full bg-slate-50 dark:bg-[#080C14] border border-slate-300 dark:border-white/12 rounded-xl px-3 py-2 text-xs sm:text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:border-teal-500"
+              className="w-full min-h-10 bg-[var(--bg)] border border-[var(--border)] rounded-xl px-3 py-2 text-xs sm:text-sm text-[var(--text)] focus:outline-none focus:border-[var(--accent)]"
             >
               <option value="auto">Auto-detect (Match query language)</option>
               <option value="en">English</option>
@@ -226,40 +257,44 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
 
           {/* Optional Express Backend URL for Static Hosting */}
-          <div className="space-y-1.5 pt-2 border-t border-slate-200 dark:border-white/10">
-            <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
-              <Server className="w-3.5 h-3.5 text-teal-500" />
-              <span>Express Backend URL (Optional · Static Hosting)</span>
+          <div className="space-y-1.5 pt-2 border-t border-[var(--border)]">
+            <label
+              htmlFor="camellia-backend-url"
+              className="text-xs font-semibold text-[var(--text)] flex items-center gap-1.5"
+            >
+              <Server className="w-3.5 h-3.5 text-[var(--accent)]" />
+              <span>Backend Server URL (Optional · Static Hosting)</span>
             </label>
             <div className="flex items-center gap-2">
               <input
+                id="camellia-backend-url"
                 type="url"
                 value={backendUrl}
                 onChange={(e) => {
                   setBackendUrl(e.target.value);
                   setBackendTestResult(null);
                 }}
-                placeholder={getEnvApiBaseUrl() || 'https://your-camellia-backend.run.app'}
-                className="flex-1 bg-slate-50 dark:bg-[#080C14] border border-slate-300 dark:border-white/12 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-slate-100 font-mono focus:outline-none focus:border-teal-500"
+                placeholder={getEnvApiBaseUrl() || 'https://camellia-ai-backend.onrender.com'}
+                className="flex-1 min-h-10 bg-[var(--bg)] border border-[var(--border)] rounded-xl px-3 py-2 text-xs text-[var(--text)] font-mono focus:outline-none focus:border-[var(--accent)]"
               />
               <button
                 type="button"
                 onClick={handleTestBackend}
                 disabled={isTestingBackend}
-                className="px-3 py-2 rounded-xl bg-slate-200/80 dark:bg-white/8 hover:bg-slate-300/80 dark:hover:bg-white/14 text-xs font-medium text-slate-800 dark:text-slate-200 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
+                className="min-h-10 px-3.5 py-2 rounded-xl bg-[var(--surface-elevated)] hover:opacity-90 border border-[var(--border)] text-xs font-medium text-[var(--text)] transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
               >
                 {isTestingBackend ? 'Testing...' : 'Test'}
               </button>
             </div>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400">
-              Leave empty when running on the Express server. Only needed when serving static files (e.g. GitHub Pages) to point to your deployed Express backend.
+            <p className="text-[11px] text-[var(--muted)]">
+              Leave empty when served directly by Node/Express. Only needed on static hosts like GitHub Pages.
             </p>
             {backendTestResult && (
               <div
                 className={`mt-1.5 px-2.5 py-2 rounded-lg text-[11px] flex items-center gap-1.5 ${
                   backendTestResult.ok
-                    ? 'bg-teal-500/10 text-teal-700 dark:text-teal-300 border border-teal-500/25'
-                    : 'bg-rose-500/10 text-rose-700 dark:text-rose-300 border border-rose-500/25'
+                    ? 'bg-emerald-500/10 text-[var(--success)] border border-emerald-500/25'
+                    : 'bg-rose-500/10 text-[var(--danger)] border border-rose-500/25'
                 }`}
               >
                 {backendTestResult.ok ? (
@@ -272,12 +307,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             )}
           </div>
 
+          {/* Privacy Guarantee */}
+          <div className="flex items-start gap-2.5 p-3 rounded-xl bg-[var(--bg)] border border-[var(--border)] text-[11px] text-[var(--muted)]">
+            <Lock className="w-3.5 h-3.5 text-[var(--accent)] mt-0.5 shrink-0" />
+            <span>
+              <strong>Privacy:</strong> Conversations stay inside your browser storage. The Camellia AI backend forwards prompts over TLS without logging message contents.
+            </span>
+          </div>
+
           {/* Buttons Footer */}
-          <div className="flex items-center justify-between pt-3 border-t border-slate-200 dark:border-white/10">
+          <div className="flex items-center justify-between pt-3 border-t border-[var(--border)]">
             <button
               type="button"
               onClick={handleReset}
-              className="flex items-center gap-1.5 text-xs text-slate-500 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer"
+              className="min-h-10 flex items-center gap-1.5 text-xs text-[var(--muted)] hover:text-[var(--text)] transition-colors cursor-pointer"
             >
               <RotateCcw className="w-3.5 h-3.5" />
               <span>Reset to default</span>
@@ -287,13 +330,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <button
                 type="button"
                 onClick={onClose}
-                className="px-4 py-2 rounded-xl text-xs font-medium text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-white/10 transition-colors cursor-pointer"
+                className="min-h-10 px-4 py-2 rounded-xl text-xs font-medium text-[var(--muted)] hover:bg-[var(--surface-elevated)] transition-colors cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                className="px-5 py-2 rounded-xl text-xs font-semibold bg-teal-500 hover:bg-teal-400 text-slate-950 transition-colors shadow-xs cursor-pointer"
+                className="min-h-10 px-5 py-2 rounded-xl text-xs font-semibold bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white transition-colors shadow-xs cursor-pointer"
               >
                 Save Settings
               </button>

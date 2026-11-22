@@ -7,9 +7,11 @@ import {
   MicOff,
   X,
   FileText,
-  Globe
+  Globe,
+  Loader2
 } from 'lucide-react';
 import { MessageAttachment } from '../types/chat';
+import { processUploadedFile } from '../utils/documentParser';
 
 interface ComposerProps {
   onSendMessage: (text: string, attachments: MessageAttachment[]) => void;
@@ -22,9 +24,8 @@ interface ComposerProps {
   disabled?: boolean;
   is3DView?: boolean;
   onOpenSponsors?: () => void;
+  draftPrompt?: { text: string; key: number } | null;
 }
-
-const TEXT_EXTENSIONS = /\.(txt|md|markdown|json|csv|js|jsx|ts|tsx|py|html|css|scss|sql|xml|yaml|yml|sh|bash|log)$/i;
 
 export const Composer: React.FC<ComposerProps> = ({
   onSendMessage,
@@ -36,21 +37,37 @@ export const Composer: React.FC<ComposerProps> = ({
   placeholder = 'Message Camellia AI...',
   disabled = false,
   is3DView = false,
-  onOpenSponsors
+  onOpenSponsors,
+  draftPrompt
 }) => {
   const [inputText, setInputText] = useState('');
   const [attachments, setAttachments] = useState<MessageAttachment[]>([]);
   const [isListening, setIsListening] = useState(false);
+  const [isExtractingFiles, setIsExtractingFiles] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
+  const [voiceSupported, setVoiceSupported] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const recognitionRef = useRef<any>(null);
 
   const showNotice = (msg: string) => {
     setStatusNotice(msg);
-    setTimeout(() => setStatusNotice(null), 3500);
+    setTimeout(() => setStatusNotice(null), 4000);
   };
+
+  useEffect(() => {
+    if (draftPrompt && draftPrompt.text) {
+      setInputText(draftPrompt.text);
+      requestAnimationFrame(() => {
+        if (textareaRef.current) {
+          textareaRef.current.focus();
+          const len = draftPrompt.text.length;
+          textareaRef.current.setSelectionRange(len, len);
+        }
+      });
+    }
+  }, [draftPrompt]);
 
   useEffect(() => {
     if (textareaRef.current) {
@@ -60,8 +77,11 @@ export const Composer: React.FC<ComposerProps> = ({
   }, [inputText]);
 
   useEffect(() => {
-    const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    const SpeechRecognition =
+      typeof window !== 'undefined' &&
+      ((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition);
     if (SpeechRecognition) {
+      setVoiceSupported(true);
       const recognition = new SpeechRecognition();
       recognition.continuous = false;
       recognition.interimResults = false;
@@ -88,6 +108,8 @@ export const Composer: React.FC<ComposerProps> = ({
       };
 
       recognitionRef.current = recognition;
+    } else {
+      setVoiceSupported(false);
     }
 
     return () => {
@@ -100,10 +122,7 @@ export const Composer: React.FC<ComposerProps> = ({
   }, [language]);
 
   const toggleVoice = () => {
-    if (!recognitionRef.current) {
-      showNotice('Voice dictation is not supported in this browser.');
-      return;
-    }
+    if (!recognitionRef.current) return;
 
     if (isListening) {
       recognitionRef.current.stop();
@@ -115,64 +134,33 @@ export const Composer: React.FC<ComposerProps> = ({
         setIsListening(true);
       } catch {
         setIsListening(false);
-        showNotice('Could not start microphone dictation. Please check permissions.');
+        showNotice('Could not start microphone dictation. Please check browser permissions.');
       }
     }
   };
 
-  const processFiles = (files: FileList | File[]) => {
-    Array.from(files).forEach((file) => {
-      if (file.size > 10 * 1024 * 1024) {
-        showNotice(`"${file.name}" exceeds the 10MB file limit.`);
-        return;
-      }
+  const processFiles = async (files: FileList | File[]) => {
+    const fileArray = Array.from(files);
+    if (fileArray.length === 0) return;
 
-      const isTextLike =
-        file.type.startsWith('text/') ||
-        file.type === 'application/json' ||
-        TEXT_EXTENSIONS.test(file.name);
-
-      const dataReader = new FileReader();
-      dataReader.onload = (event) => {
-        const dataUrl = event.target?.result as string;
-        if (!dataUrl) return;
-
-        if (isTextLike) {
-          const textReader = new FileReader();
-          textReader.onload = (te) => {
-            setAttachments((prev) => [
-              ...prev,
-              {
-                id: `att-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
-                name: file.name,
-                type: file.type || 'text/plain',
-                size: file.size,
-                data: dataUrl,
-                textContent: (te.target?.result as string) || ''
-              }
-            ]);
-          };
-          textReader.readAsText(file);
-        } else {
-          setAttachments((prev) => [
-            ...prev,
-            {
-              id: `att-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
-              name: file.name,
-              type: file.type || 'application/octet-stream',
-              size: file.size,
-              data: dataUrl
-            }
-          ]);
+    setIsExtractingFiles(true);
+    try {
+      for (const file of fileArray) {
+        try {
+          const parsed = await processUploadedFile(file);
+          setAttachments((prev) => [...prev, parsed]);
+        } catch (err: any) {
+          showNotice(err?.message || `Could not attach "${file.name}".`);
         }
-      };
-      dataReader.readAsDataURL(file);
-    });
+      }
+    } finally {
+      setIsExtractingFiles(false);
+    }
   };
 
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files.length > 0) {
-      processFiles(e.target.files);
+      void processFiles(e.target.files);
     }
     if (fileInputRef.current) {
       fileInputRef.current.value = '';
@@ -191,7 +179,7 @@ export const Composer: React.FC<ComposerProps> = ({
     }
     if (files.length > 0) {
       e.preventDefault();
-      processFiles(files);
+      void processFiles(files);
     }
   };
 
@@ -199,7 +187,7 @@ export const Composer: React.FC<ComposerProps> = ({
     e.preventDefault();
     setIsDragging(false);
     if (e.dataTransfer?.files && e.dataTransfer.files.length > 0) {
-      processFiles(e.dataTransfer.files);
+      void processFiles(e.dataTransfer.files);
     }
   };
 
@@ -221,7 +209,7 @@ export const Composer: React.FC<ComposerProps> = ({
     }
 
     const clean = inputText.trim();
-    if (!clean && attachments.length === 0) return;
+    if ((!clean && attachments.length === 0) || isExtractingFiles) return;
 
     onSendMessage(clean, attachments);
     setInputText('');
@@ -232,10 +220,16 @@ export const Composer: React.FC<ComposerProps> = ({
     }
   };
 
-  const canSend = (inputText.trim().length > 0 || attachments.length > 0) && !disabled;
+  const canSend =
+    (inputText.trim().length > 0 || attachments.length > 0) &&
+    !disabled &&
+    !isExtractingFiles;
 
   return (
-    <div className="w-full max-w-3xl mx-auto px-3 sm:px-4 pb-3 sm:pb-4">
+    <div
+      className="w-full max-w-[760px] mx-auto px-3 sm:px-4 pt-1"
+      style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}
+    >
       <div
         onDragOver={(e) => {
           e.preventDefault();
@@ -245,12 +239,12 @@ export const Composer: React.FC<ComposerProps> = ({
         onDrop={handleDrop}
         className={`relative rounded-2xl border shadow-sm transition-colors p-2.5 ${
           is3DView
-            ? 'bg-white/95 dark:bg-[#0E1522]/94'
-            : 'bg-white/90 dark:bg-[#0E1522]/90 backdrop-blur-md'
+            ? 'bg-[var(--surface)]/96'
+            : 'bg-[var(--surface)]/92 backdrop-blur-md'
         } ${
           isDragging
-            ? 'border-teal-500 ring-2 ring-teal-500/20'
-            : 'border-slate-200 dark:border-white/12 focus-within:border-teal-500/60 dark:focus-within:border-teal-400/60'
+            ? 'border-[var(--accent)] ring-2 ring-[var(--accent)]/20'
+            : 'border-[var(--border)] focus-within:border-[var(--accent)]/60'
         }`}
       >
         {/* Inline status notice banner */}
@@ -260,10 +254,19 @@ export const Composer: React.FC<ComposerProps> = ({
             <button
               type="button"
               onClick={() => setStatusNotice(null)}
-              className="text-neutral-500 hover:text-neutral-800 dark:hover:text-white cursor-pointer ml-2"
+              aria-label="Dismiss notice"
+              className="text-[var(--muted)] hover:text-[var(--text)] cursor-pointer ml-2"
             >
               <X className="w-3.5 h-3.5" />
             </button>
+          </div>
+        )}
+
+        {/* File extraction loading notice */}
+        {isExtractingFiles && (
+          <div className="mb-2 px-3 py-1.5 rounded-xl bg-[var(--accent-soft)] border border-[var(--accent)]/25 text-[var(--text)] text-xs flex items-center gap-2">
+            <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--accent)]" />
+            <span>Extracting document text in your browser...</span>
           </div>
         )}
 
@@ -275,7 +278,7 @@ export const Composer: React.FC<ComposerProps> = ({
               return (
                 <div
                   key={att.id}
-                  className="flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-white dark:bg-[#121215] border border-neutral-200 dark:border-[#2a2a30] text-xs text-neutral-800 dark:text-neutral-200 shadow-2xs"
+                  className="flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-[var(--surface-elevated)] border border-[var(--border)] text-xs text-[var(--text)] shadow-2xs"
                 >
                   {isImage ? (
                     <img
@@ -285,7 +288,7 @@ export const Composer: React.FC<ComposerProps> = ({
                       className="w-5 h-5 rounded object-cover shrink-0"
                     />
                   ) : (
-                    <FileText className="w-4 h-4 text-teal-500 shrink-0" />
+                    <FileText className="w-4 h-4 text-[var(--accent)] shrink-0" />
                   )}
                   <span className="max-w-[140px] truncate font-medium text-[11.5px]">
                     {att.name}
@@ -294,7 +297,7 @@ export const Composer: React.FC<ComposerProps> = ({
                     type="button"
                     onClick={() => removeAttachment(att.id)}
                     aria-label={`Remove ${att.name}`}
-                    className="p-0.5 rounded-full hover:bg-neutral-200 dark:hover:bg-[#2b2b30] text-neutral-400 hover:text-neutral-700 dark:hover:text-white transition-colors cursor-pointer"
+                    className="p-0.5 rounded-full hover:bg-black/10 dark:hover:bg-white/10 text-[var(--muted)] hover:text-[var(--text)] transition-colors cursor-pointer"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
@@ -314,7 +317,8 @@ export const Composer: React.FC<ComposerProps> = ({
           placeholder={placeholder}
           rows={1}
           disabled={disabled}
-          className="w-full bg-transparent text-neutral-900 dark:text-neutral-100 placeholder-neutral-400 dark:placeholder-neutral-500 text-sm sm:text-[15px] focus:outline-none resize-none px-2 pt-1 pb-1 max-h-48 leading-relaxed"
+          aria-label="Message input"
+          className="w-full bg-transparent text-[var(--text)] placeholder-[var(--muted)] text-sm sm:text-[15px] focus:outline-none resize-none px-2 pt-1 pb-1 max-h-48 leading-relaxed"
         />
 
         {/* Toolbar */}
@@ -324,46 +328,49 @@ export const Composer: React.FC<ComposerProps> = ({
               ref={fileInputRef}
               type="file"
               multiple
-              accept="image/*,application/pdf,text/*,.json,.md,.js,.jsx,.ts,.tsx,.py,.csv,.html,.css,.sql,.xml,.yaml,.yml"
+              accept="image/*,application/pdf,.docx,.txt,.csv,.tsv,.json,.md,.js,.jsx,.ts,.tsx,.py,.html,.css,.sql,.xml,.yaml,.yml"
               onChange={handleFileSelect}
               className="hidden"
             />
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="min-h-10 min-w-10 flex items-center justify-center rounded-xl text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-100 hover:bg-neutral-200/80 dark:hover:bg-[#28282e] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/60"
-              title="Attach image, PDF, or text/code file (max 10MB)"
-              aria-label="Attach image, PDF, or text file"
+              className="min-h-11 min-w-11 sm:min-h-10 sm:min-w-10 flex items-center justify-center rounded-xl text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--surface-elevated)] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/60"
+              title="Attach image, PDF, DOCX, CSV, or text/code file"
+              aria-label="Attach image, PDF, DOCX, CSV, or text file"
             >
               <Paperclip className="w-4 h-4" />
             </button>
 
-            <button
-              type="button"
-              onClick={toggleVoice}
-              className={`min-h-10 min-w-10 flex items-center justify-center rounded-xl transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/60 ${
-                isListening
-                  ? 'bg-rose-500/15 text-rose-500 border border-rose-500/30 animate-pulse'
-                  : 'text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-100 hover:bg-neutral-200/80 dark:hover:bg-[#28282e]'
-              }`}
-              title={isListening ? 'Listening... click to stop' : 'Voice input'}
-              aria-label={isListening ? 'Stop voice dictation' : 'Voice dictation'}
-            >
-              {isListening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
-            </button>
+            {voiceSupported && (
+              <button
+                type="button"
+                onClick={toggleVoice}
+                className={`min-h-11 min-w-11 sm:min-h-10 sm:min-w-10 flex items-center justify-center rounded-xl transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/60 ${
+                  isListening
+                    ? 'bg-rose-500/15 text-[var(--accent)] border border-[var(--accent)]/35 animate-pulse'
+                    : 'text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--surface-elevated)]'
+                }`}
+                title={isListening ? 'Listening... click to stop' : 'Voice input'}
+                aria-label={isListening ? 'Stop voice dictation' : 'Voice dictation'}
+              >
+                {isListening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+              </button>
+            )}
 
             <button
               type="button"
               onClick={onToggleWebSearch}
-              className={`min-h-10 flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/60 ${
+              className={`min-h-11 sm:min-h-10 flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/60 ${
                 webSearchEnabled
-                  ? 'bg-teal-500/15 text-teal-700 dark:text-teal-300 border border-teal-500/30'
-                  : 'text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-100 hover:bg-neutral-200/80 dark:hover:bg-[#28282e] border border-transparent'
+                  ? 'bg-[var(--accent-soft)] text-[var(--accent)] border border-[var(--accent)]/30'
+                  : 'text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--surface-elevated)] border border-transparent'
               }`}
-              title={webSearchEnabled ? 'Live Google Search grounding is enabled' : 'Enable live Google Search grounding'}
+              title={webSearchEnabled ? 'Search the web grounding enabled' : 'Enable web search grounding'}
+              aria-pressed={webSearchEnabled}
             >
               <Globe className="w-3.5 h-3.5" />
-              <span className="hidden xs:inline sm:inline">Web Search</span>
+              <span className="hidden xs:inline sm:inline">Search web</span>
             </button>
           </div>
 
@@ -372,8 +379,9 @@ export const Composer: React.FC<ComposerProps> = ({
               <button
                 type="button"
                 onClick={onStopStreaming}
-                className="p-2.5 rounded-full bg-neutral-900 dark:bg-white text-white dark:text-neutral-900 hover:opacity-90 transition-all shadow-sm cursor-pointer"
+                className="min-h-11 min-w-11 sm:min-h-10 sm:min-w-10 flex items-center justify-center rounded-full bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white transition-all shadow-sm cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/60"
                 title="Stop generating"
+                aria-label="Stop generating"
               >
                 <Square className="w-4 h-4 fill-current" />
               </button>
@@ -382,10 +390,11 @@ export const Composer: React.FC<ComposerProps> = ({
                 type="button"
                 onClick={handleSend}
                 disabled={!canSend}
-                className={`p-2.5 rounded-full transition-all shadow-sm ${
+                aria-label="Send message"
+                className={`min-h-11 min-w-11 sm:min-h-10 sm:min-w-10 flex items-center justify-center rounded-full transition-all shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/60 ${
                   canSend
-                    ? 'bg-neutral-900 dark:bg-white text-white dark:text-neutral-900 hover:opacity-90 cursor-pointer'
-                    : 'bg-neutral-300 dark:bg-[#2b2b30] text-neutral-400 dark:text-neutral-600 cursor-not-allowed'
+                    ? 'bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white cursor-pointer'
+                    : 'bg-[var(--surface-elevated)] text-[var(--muted)]/50 cursor-not-allowed'
                 }`}
                 title="Send message (Enter)"
               >
@@ -397,8 +406,8 @@ export const Composer: React.FC<ComposerProps> = ({
       </div>
 
       <div className="text-center mt-2">
-        <p className="text-[11px] text-neutral-500 dark:text-neutral-400 select-none">
-          AI responses can be inaccurate. Avoid sharing passwords or sensitive information.
+        <p className="text-[11px] text-[var(--muted)] select-none">
+          Chats are stored only in your browser · server does not log message contents
           {onOpenSponsors && (
             <>
               {' '}
@@ -406,7 +415,7 @@ export const Composer: React.FC<ComposerProps> = ({
               <button
                 type="button"
                 onClick={onOpenSponsors}
-                className="font-medium text-teal-600 dark:text-teal-400 hover:underline cursor-pointer"
+                className="font-medium text-[var(--accent)] hover:underline cursor-pointer"
               >
                 Sponsors
               </button>

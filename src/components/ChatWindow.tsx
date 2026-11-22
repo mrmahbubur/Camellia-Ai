@@ -2,9 +2,11 @@ import React, { useRef, useEffect, useState, Suspense, lazy } from 'react';
 import {
   PanelLeft,
   Code2,
-  Compass,
-  Calculator,
+  Mail,
   Lightbulb,
+  Languages,
+  FileText,
+  Calendar,
   User,
   Settings,
   Moon,
@@ -13,19 +15,41 @@ import {
   SlidersHorizontal,
   ExternalLink,
   ChevronRight,
-  AlertCircle
+  AlertCircle,
+  Share2,
+  Download,
+  Printer,
+  Copy,
+  Check,
+  Server
 } from 'lucide-react';
-import { ChatMessage, MessageAttachment, ModelCatalogItem } from '../types/chat';
+import {
+  AssistantMode,
+  ChatMessage,
+  ChatSession,
+  MessageAttachment,
+  ModelCatalogItem,
+  ModelPreset
+} from '../types/chat';
 import { Message } from './Message';
 import { Composer } from './Composer';
 import { ModelSelector } from './ModelSelector';
+import { ModeSelector } from './ModeSelector';
+import { PWAInstallButton } from './PWAInstallButton';
+import { OfflineIndicator } from './OfflineIndicator';
 import { AuthUser } from './AuthModal';
 import { CamelliaLogo } from './CamelliaLogo';
 import { SPONSOR_LINKS } from '../data/sponsors';
+import {
+  buildMarkdownTranscript,
+  exportSessionAsMarkdown,
+  exportSessionAsPdf
+} from '../utils/exportChat';
 
 const LazyCamellia3DScene = lazy(() => import('./Camellia3DScene'));
 
 interface ChatWindowProps {
+  activeSession: ChatSession;
   messages: ChatMessage[];
   isStreaming: boolean;
   onSendMessage: (text: string, attachments: MessageAttachment[]) => void;
@@ -33,12 +57,17 @@ interface ChatWindowProps {
   onRegenerate: () => void;
   onEditMessage: (id: string, newText: string) => void;
   onRetry: () => void;
-  onSelectPrompt: (prompt: string) => void;
+  onFeedback: (id: string, feedback: 'up' | 'down' | null) => void;
+  onFillComposer: (prompt: string) => void;
+  draftPrompt: { text: string; key: number } | null;
   isSidebarOpen: boolean;
   onToggleSidebar: () => void;
   models: ModelCatalogItem[];
   currentModel: string;
-  onSelectModel: (model: string) => void;
+  currentPreset: ModelPreset;
+  onSelectModel: (model: string, preset?: ModelPreset) => void;
+  currentMode: AssistantMode;
+  onSelectMode: (mode: AssistantMode) => void;
   freeOnly: boolean;
   enforceFreeModelsOnly?: boolean;
   onToggleFreeOnly: () => void;
@@ -54,9 +83,11 @@ interface ChatWindowProps {
   is3DView: boolean;
   onOpenSponsors: () => void;
   backendUnavailable?: boolean;
+  isServerWaking?: boolean;
 }
 
 export const ChatWindow: React.FC<ChatWindowProps> = ({
+  activeSession,
   messages,
   isStreaming,
   onSendMessage,
@@ -64,12 +95,17 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   onRegenerate,
   onEditMessage,
   onRetry,
-  onSelectPrompt,
+  onFeedback,
+  onFillComposer,
+  draftPrompt,
   isSidebarOpen,
   onToggleSidebar,
   models,
   currentModel,
+  currentPreset,
   onSelectModel,
+  currentMode,
+  onSelectMode,
   freeOnly,
   enforceFreeModelsOnly = false,
   onToggleFreeOnly,
@@ -84,17 +120,31 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   onToggleTheme,
   is3DView,
   onOpenSponsors,
-  backendUnavailable = false
+  backendUnavailable = false,
+  isServerWaking = false
 }) => {
   const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const exportMenuRef = useRef<HTMLDivElement>(null);
   const [showScrollButton, setShowScrollButton] = useState(false);
   const [sponsorOffset, setSponsorOffset] = useState(0);
+  const [isExportOpen, setIsExportOpen] = useState(false);
+  const [copiedTranscript, setCopiedTranscript] = useState(false);
   const isNearBottomRef = useRef(true);
 
   const featuredSponsors = [
     SPONSOR_LINKS[sponsorOffset % SPONSOR_LINKS.length],
     SPONSOR_LINKS[(sponsorOffset + 1) % SPONSOR_LINKS.length]
   ];
+
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (exportMenuRef.current && !exportMenuRef.current.contains(e.target as Node)) {
+        setIsExportOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
 
   const handleScroll = () => {
     const el = scrollContainerRef.current;
@@ -122,37 +172,69 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     }
   };
 
+  const handleCopyTranscript = async () => {
+    const md = buildMarkdownTranscript(activeSession);
+    try {
+      await navigator.clipboard.writeText(md);
+      setCopiedTranscript(true);
+      setTimeout(() => setCopiedTranscript(false), 2000);
+    } catch {
+      // ignore if clipboard blocked
+    }
+    setIsExportOpen(false);
+  };
+
+  let lastUserMessageIndex = -1;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (messages[i].role === 'user') {
+      lastUserMessageIndex = i;
+      break;
+    }
+  }
+
   const suggestedPrompts = [
     {
-      title: 'Explain quantum computing',
-      subtitle: 'Clear intuition behind superposition and entanglement',
-      icon: Lightbulb,
-      prompt: 'Explain quantum computing in clear, accessible terms with a real-world analogy.'
+      title: 'Write an email',
+      subtitle: 'Polished outreach, follow-up, or business reply',
+      icon: Mail,
+      prompt: 'Write a polite, concise email to a client confirming our upcoming project timeline and next steps: '
     },
     {
-      title: 'Write a Python script',
-      subtitle: 'Clean automation code with error handling',
+      title: 'Debug my code',
+      subtitle: 'Find root causes, edge cases, and clean fixes',
       icon: Code2,
-      prompt: 'Write a clean Python script to organize files in a folder by extension with safe logging.'
+      prompt: 'Debug this code snippet, explain what caused the issue, and show the corrected version:\n\n'
     },
     {
-      title: 'Research latest AI news',
-      subtitle: 'Live web-grounded summary with cited sources',
-      icon: Compass,
-      prompt: 'What are the most notable recent developments in artificial intelligence?'
+      title: 'Explain a concept',
+      subtitle: 'Step-by-step intuition with clear analogies',
+      icon: Lightbulb,
+      prompt: 'Explain the following concept clearly with an everyday analogy and key takeaways: '
     },
     {
-      title: 'Solve & format math',
-      subtitle: 'Step-by-step calculation with LaTeX equations',
-      icon: Calculator,
-      prompt: 'Derive and explain the quadratic formula step by step using LaTeX math.'
+      title: 'Translate text',
+      subtitle: 'Preserve tone, clarity, and formatting across languages',
+      icon: Languages,
+      prompt: 'Translate the following text into English (keeping the original tone and formatting):\n\n'
+    },
+    {
+      title: 'Summarize a document',
+      subtitle: 'Distill PDFs, articles, or notes into action points',
+      icon: FileText,
+      prompt: 'Summarize the key points, decisions, and action items from this document or text:\n\n'
+    },
+    {
+      title: 'Plan my week',
+      subtitle: 'Focused schedule with realistic daily milestones',
+      icon: Calendar,
+      prompt: 'Help me plan my upcoming week around these priorities and deadlines:\n\n'
     }
   ];
 
   return (
     <div
-      className={`flex-1 flex flex-col h-full text-slate-900 dark:text-slate-100 min-w-0 relative ${
-        is3DView ? 'bg-[#eaf1f7] dark:bg-[#080C14]' : 'camellia-garden-bg'
+      className={`flex-1 flex flex-col h-full text-[var(--text)] min-w-0 relative overflow-x-hidden ${
+        is3DView ? 'bg-[#eaf1f7] dark:bg-[#0b0e14]' : 'camellia-garden-bg'
       }`}
     >
       {/* Dynamic Three.js 3D Room Canvas Behind Chat Interface */}
@@ -164,17 +246,17 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
 
       {/* Top Header Bar */}
       <header
-        className={`h-14 border-b border-slate-200 dark:border-white/8 px-3 sm:px-5 flex items-center justify-between gap-2 shrink-0 z-20 ${
+        className={`h-14 border-b border-[var(--border)] px-2 sm:px-4 flex items-center justify-between gap-1 sm:gap-2 shrink-0 z-20 ${
           is3DView
-            ? 'bg-white/92 dark:bg-[#080C14]/92'
-            : 'bg-white/80 dark:bg-[#080C14]/85 backdrop-blur-md'
+            ? 'bg-[var(--surface)]/92'
+            : 'bg-[var(--header-bg)] backdrop-blur-md'
         }`}
       >
-        <div className="flex items-center gap-2 min-w-0">
+        <div className="flex items-center gap-1 sm:gap-2 min-w-0">
           <button
             type="button"
             onClick={onToggleSidebar}
-            className="min-h-10 min-w-10 flex items-center justify-center rounded-xl hover:bg-slate-200/70 dark:hover:bg-white/8 text-slate-500 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/60"
+            className="min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 flex items-center justify-center rounded-xl hover:bg-[var(--surface-elevated)] text-[var(--muted)] hover:text-[var(--text)] transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/60"
             title={isSidebarOpen ? 'Hide sidebar' : 'Show sidebar'}
             aria-label={isSidebarOpen ? 'Hide sidebar' : 'Show sidebar'}
           >
@@ -182,12 +264,12 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
           </button>
 
           {!isSidebarOpen && (
-            <div className="hidden sm:flex items-center gap-2 whitespace-nowrap shrink-0 mr-1">
+            <div className="hidden lg:flex items-center gap-2 whitespace-nowrap shrink-0 mr-1">
               <CamelliaLogo size={20} />
-              <span className="font-semibold text-sm tracking-tight font-['Outfit'] text-slate-900 dark:text-white">
+              <span className="font-semibold text-sm tracking-tight text-[var(--text)]">
                 Camellia AI
               </span>
-              <span className="hidden lg:inline text-xs text-slate-500 dark:text-slate-400">
+              <span className="text-xs text-[var(--muted)]">
                 · Assistant of M R S
               </span>
             </div>
@@ -196,6 +278,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
           <ModelSelector
             models={models}
             currentModel={currentModel}
+            currentPreset={currentPreset}
             onSelectModel={onSelectModel}
             freeOnly={freeOnly}
             enforceFreeModelsOnly={enforceFreeModelsOnly}
@@ -204,14 +287,76 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
             onOpenAdminModels={onOpenAdminModels}
             is3DView={is3DView}
           />
+
+          <ModeSelector
+            currentMode={currentMode}
+            onSelectMode={onSelectMode}
+            is3DView={is3DView}
+          />
         </div>
 
-        <div className="flex items-center gap-1 shrink-0">
+        <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
+          <PWAInstallButton />
+
+          {/* Share / Export Menu */}
+          <div className="relative" ref={exportMenuRef}>
+            <button
+              type="button"
+              onClick={() => setIsExportOpen((o) => !o)}
+              disabled={messages.length === 0}
+              aria-expanded={isExportOpen}
+              aria-label="Share or export conversation"
+              title={messages.length === 0 ? 'Send a message to export' : 'Share or export chat'}
+              className="min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 flex items-center justify-center rounded-xl hover:bg-[var(--surface-elevated)] text-[var(--muted)] hover:text-[var(--text)] disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/60"
+            >
+              <Share2 className="w-4 h-4" />
+            </button>
+
+            {isExportOpen && messages.length > 0 && (
+              <div className="absolute right-0 mt-2 w-52 rounded-2xl bg-[var(--surface)] border border-[var(--border)] shadow-2xl p-1.5 z-50 space-y-0.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    exportSessionAsMarkdown(activeSession);
+                    setIsExportOpen(false);
+                  }}
+                  className="w-full min-h-10 px-3 py-2 rounded-xl hover:bg-[var(--surface-elevated)] text-xs font-medium text-[var(--text)] flex items-center gap-2.5 cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5 text-[var(--accent)]" />
+                  <span>Export Markdown (.md)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    exportSessionAsPdf(activeSession);
+                    setIsExportOpen(false);
+                  }}
+                  className="w-full min-h-10 px-3 py-2 rounded-xl hover:bg-[var(--surface-elevated)] text-xs font-medium text-[var(--text)] flex items-center gap-2.5 cursor-pointer"
+                >
+                  <Printer className="w-3.5 h-3.5 text-[var(--accent)]" />
+                  <span>Export / Print PDF</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCopyTranscript}
+                  className="w-full min-h-10 px-3 py-2 rounded-xl hover:bg-[var(--surface-elevated)] text-xs font-medium text-[var(--text)] flex items-center gap-2.5 cursor-pointer"
+                >
+                  {copiedTranscript ? (
+                    <Check className="w-3.5 h-3.5 text-[var(--success)]" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5 text-[var(--muted)]" />
+                  )}
+                  <span>Copy full transcript</span>
+                </button>
+              </div>
+            )}
+          </div>
+
           {currentUser?.role === 'admin' && onOpenAdminModels && (
             <button
               type="button"
               onClick={onOpenAdminModels}
-              className="min-h-10 min-w-10 flex items-center justify-center rounded-xl hover:bg-slate-200/70 dark:hover:bg-white/8 text-teal-600 dark:text-teal-400 transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/60"
+              className="hidden sm:flex min-h-9 min-w-9 items-center justify-center rounded-xl hover:bg-[var(--surface-elevated)] text-[var(--accent)] transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/60"
               title="Manage Model Catalogue (Admin)"
               aria-label="Manage Model Catalogue (Admin)"
             >
@@ -222,21 +367,22 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
           <button
             type="button"
             onClick={onOpenAuth}
-            className="min-h-10 flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl hover:bg-slate-200/70 dark:hover:bg-white/8 text-slate-600 dark:text-slate-300 transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/60"
+            className="min-h-11 sm:min-h-9 flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-xl hover:bg-[var(--surface-elevated)] text-[var(--text)] transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/60"
             title={currentUser ? `Account: ${currentUser.username}` : 'Log in / Sign up'}
+            aria-label={currentUser ? `Account: ${currentUser.username}` : 'Log in or Sign up'}
           >
-            <div className="w-6 h-6 rounded-full bg-teal-500/15 border border-teal-500/30 flex items-center justify-center text-teal-600 dark:text-teal-400 shrink-0">
+            <div className="w-6 h-6 rounded-full bg-[var(--accent-soft)] border border-[var(--accent)]/30 flex items-center justify-center text-[var(--accent)] shrink-0">
               <User className="w-3.5 h-3.5" />
             </div>
-            <span className="hidden sm:inline-block text-xs font-medium max-w-[110px] truncate">
-              {currentUser ? currentUser.username : 'Log in'}
+            <span className="hidden md:inline-block text-xs font-medium max-w-[100px] truncate">
+              {currentUser ? currentUser.username : 'Account'}
             </span>
           </button>
 
           <button
             type="button"
             onClick={onToggleTheme}
-            className="min-h-10 min-w-10 flex items-center justify-center rounded-xl hover:bg-slate-200/70 dark:hover:bg-white/8 text-slate-500 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/60"
+            className="min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 flex items-center justify-center rounded-xl hover:bg-[var(--surface-elevated)] text-[var(--muted)] hover:text-[var(--text)] transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/60"
             title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
             aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
           >
@@ -246,7 +392,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
           <button
             type="button"
             onClick={onOpenSettings}
-            className="min-h-10 min-w-10 flex items-center justify-center rounded-xl hover:bg-slate-200/70 dark:hover:bg-white/8 text-slate-500 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/60"
+            className="min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 flex items-center justify-center rounded-xl hover:bg-[var(--surface-elevated)] text-[var(--muted)] hover:text-[var(--text)] transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/60"
             title="Settings"
             aria-label="Settings"
           >
@@ -255,19 +401,39 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
         </div>
       </header>
 
+      {/* PWA Offline Connectivity Banner */}
+      <OfflineIndicator />
+
+      {/* Render Cold-Start Wake-Up Progress Banner */}
+      {isServerWaking && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="z-20 px-4 py-2.5 bg-[var(--surface)]/95 border-b border-[var(--border)] text-xs space-y-1.5"
+        >
+          <div className="max-w-[760px] mx-auto flex items-center gap-2 text-[var(--text)]">
+            <Server className="w-3.5 h-3.5 text-[var(--accent)] animate-pulse shrink-0" />
+            <span>Waking up the server, this can take up to a minute...</span>
+          </div>
+          <div className="max-w-[760px] mx-auto h-1 rounded-full bg-[var(--surface-elevated)] overflow-hidden">
+            <div className="h-full w-2/3 rounded-full bg-[var(--accent)] animate-pulse" />
+          </div>
+        </div>
+      )}
+
       {/* Static Hosting Notice (only shown if backend returns static HTML / 404) */}
       {backendUnavailable && (
         <div className="z-20 px-4 py-2.5 bg-amber-500/12 border-b border-amber-500/30 text-amber-800 dark:text-amber-200 text-xs flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <AlertCircle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
             <span>
-              Static hosting detected without a connected Express backend. Configure your Express Backend URL in Settings or deploy with the Express server.
+              Backend server unreachable. Configure your Express/Render Backend URL in Settings or retry.
             </span>
           </div>
           <button
             type="button"
             onClick={onOpenSettings}
-            className="px-3 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-[11px] transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+            className="min-h-9 px-3 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-[11px] transition-colors cursor-pointer shrink-0 whitespace-nowrap"
           >
             Connect Backend
           </button>
@@ -275,59 +441,61 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
       )}
 
       {/* Main Messages Scroll Area */}
-      <div
+      <main
         ref={scrollContainerRef}
         onScroll={handleScroll}
         className="flex-1 overflow-y-auto min-h-0 flex flex-col relative z-10"
       >
         {messages.length === 0 ? (
-          <div className="flex-1 flex flex-col items-center justify-center px-4 py-8 max-w-2xl mx-auto w-full text-center my-auto">
+          <div className="flex-1 flex flex-col items-center justify-center px-4 py-6 sm:py-8 max-w-[760px] mx-auto w-full text-center my-auto">
             <div
-              className={`space-y-3 mb-8 ${
+              className={`space-y-3 mb-7 ${
                 is3DView
-                  ? 'px-6 py-5 rounded-3xl bg-white/75 dark:bg-[#080C14]/72 border border-slate-200/80 dark:border-white/10 shadow-sm'
+                  ? 'px-6 py-5 rounded-3xl bg-[var(--surface)]/80 border border-[var(--border)] shadow-sm'
                   : ''
               }`}
             >
-              <div className="w-14 h-14 rounded-2xl bg-white/90 dark:bg-[#0E1522]/90 border border-slate-200 dark:border-white/12 flex items-center justify-center mx-auto shadow-xs">
+              <div className="w-14 h-14 rounded-2xl bg-[var(--surface)] border border-[var(--border)] flex items-center justify-center mx-auto shadow-xs">
                 <CamelliaLogo size={36} />
               </div>
               <div className="space-y-1">
-                <div className="text-xs font-medium text-teal-700 dark:text-teal-400">
+                <div className="text-xs font-medium text-[var(--accent)]">
                   Camellia AI · Assistant of M R S
                 </div>
-                <h1 className="text-2xl sm:text-3xl font-bold tracking-tight font-['Outfit'] text-balance text-slate-900 dark:text-white">
-                  How can I help you today?
+                <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-balance text-[var(--text)]">
+                  How can I help today?
                 </h1>
               </div>
-              <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 max-w-md mx-auto leading-relaxed">
-                Ask any question, search the live web with citations, write code, solve math, or upload documents and images.
+              <p className="text-xs sm:text-sm text-[var(--muted)] max-w-md mx-auto leading-relaxed">
+                Free everyday AI for writing, coding, math, live web research, PDF/DOCX reading, translation, and planning.
               </p>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 w-full text-left">
+            {/* 6 Suggestion Cards — clicking a card fills the composer */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3 w-full text-left">
               {suggestedPrompts.map((card, idx) => {
                 const Icon = card.icon;
                 return (
                   <button
                     type="button"
                     key={idx}
-                    onClick={() => onSelectPrompt(card.prompt)}
-                    className={`p-4 rounded-2xl border border-slate-200 dark:border-white/10 hover:border-teal-500/40 transition-colors text-left group cursor-pointer ${
+                    onClick={() => onFillComposer(card.prompt)}
+                    data-testid={`suggestion-card-${idx}`}
+                    className={`min-h-11 p-3.5 sm:p-4 rounded-2xl border border-[var(--border)] hover:border-[var(--accent)]/45 transition-all text-left group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/60 ${
                       is3DView
-                        ? 'bg-white/88 dark:bg-[#0E1522]/84 hover:bg-white/96 dark:hover:bg-[#131D2F]/96'
-                        : 'bg-white/85 dark:bg-[#0E1522]/80 backdrop-blur-xs hover:bg-white dark:hover:bg-[#131D2F]'
+                        ? 'bg-[var(--surface)]/88 hover:bg-[var(--surface)]'
+                        : 'bg-[var(--surface)]/88 hover:bg-[var(--surface)] shadow-2xs hover:shadow-sm'
                     }`}
                   >
                     <div className="flex items-center gap-2 mb-1">
-                      <div className="p-1.5 rounded-lg bg-slate-100 dark:bg-white/6 text-slate-600 dark:text-slate-300 group-hover:text-teal-500 transition-colors">
+                      <div className="p-1.5 rounded-lg bg-[var(--surface-elevated)] text-[var(--muted)] group-hover:text-[var(--accent)] transition-colors">
                         <Icon className="w-3.5 h-3.5" />
                       </div>
-                      <span className="font-semibold text-xs sm:text-sm text-slate-800 dark:text-slate-100 group-hover:text-slate-950 dark:group-hover:text-white transition-colors">
+                      <span className="font-semibold text-xs sm:text-sm text-[var(--text)] transition-colors">
                         {card.title}
                       </span>
                     </div>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed pl-7">
+                    <p className="text-[11px] text-[var(--muted)] leading-relaxed pl-7">
                       {card.subtitle}
                     </p>
                   </button>
@@ -336,14 +504,14 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
             </div>
 
             {/* Featured Sponsored Partners */}
-            <div className="w-full mt-6 pt-5 border-t border-slate-200/80 dark:border-white/10 text-left space-y-2.5">
-              <div className="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+            <div className="w-full mt-6 pt-5 border-t border-[var(--border)] text-left space-y-2.5">
+              <div className="flex items-center justify-between gap-2 text-xs text-[var(--muted)]">
                 <span>Sponsored Partners</span>
                 <div className="flex items-center gap-3 shrink-0">
                   <button
                     type="button"
                     onClick={() => setSponsorOffset((prev) => (prev + 2) % SPONSOR_LINKS.length)}
-                    className="inline-flex items-center gap-1 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer whitespace-nowrap"
+                    className="inline-flex items-center gap-1 hover:text-[var(--text)] transition-colors cursor-pointer whitespace-nowrap"
                   >
                     <span>Next</span>
                     <ChevronRight className="w-3.5 h-3.5" />
@@ -351,7 +519,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                   <button
                     type="button"
                     onClick={onOpenSponsors}
-                    className="font-medium text-teal-600 dark:text-teal-400 hover:underline cursor-pointer whitespace-nowrap"
+                    className="font-medium text-[var(--accent)] hover:underline cursor-pointer whitespace-nowrap"
                   >
                     View all {SPONSOR_LINKS.length}
                   </button>
@@ -365,20 +533,20 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                     href={sponsor.url}
                     target="_blank"
                     rel="noopener noreferrer sponsored"
-                    className={`p-3.5 rounded-2xl border border-slate-200 dark:border-white/10 hover:border-teal-500/45 transition-colors flex flex-col justify-between gap-1.5 group ${
+                    className={`p-3.5 rounded-2xl border border-[var(--border)] hover:border-[var(--accent)]/45 transition-colors flex flex-col justify-between gap-1.5 group ${
                       is3DView
-                        ? 'bg-white/88 dark:bg-[#0E1522]/84 hover:bg-white/96 dark:hover:bg-[#131D2F]/96'
-                        : 'bg-white/80 dark:bg-[#0E1522]/75 hover:bg-white dark:hover:bg-[#131D2F]'
+                        ? 'bg-[var(--surface)]/88 hover:bg-[var(--surface)]'
+                        : 'bg-[var(--surface)]/82 hover:bg-[var(--surface)]'
                     }`}
                   >
-                    <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                    <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--muted)]">
                       <span className="truncate">Sponsored · {sponsor.category}</span>
-                      <ExternalLink className="w-3 h-3 text-slate-400 group-hover:text-teal-500 shrink-0" />
+                      <ExternalLink className="w-3 h-3 text-[var(--muted)] group-hover:text-[var(--accent)] shrink-0" />
                     </div>
-                    <div className="text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-100 group-hover:text-teal-600 dark:group-hover:text-teal-300 transition-colors truncate">
+                    <div className="text-xs sm:text-sm font-semibold text-[var(--text)] group-hover:text-[var(--accent)] transition-colors truncate">
                       {sponsor.name}
                     </div>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-1">
+                    <p className="text-[11px] text-[var(--muted)] line-clamp-1">
                       {sponsor.tagline}
                     </p>
                   </a>
@@ -393,15 +561,17 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                 key={msg.id}
                 message={msg}
                 isLastAssistant={index === messages.length - 1 && msg.role === 'assistant'}
+                canEdit={msg.role === 'user' && index === lastUserMessageIndex}
                 onRegenerate={onRegenerate}
                 onEditMessage={onEditMessage}
                 onRetry={onRetry}
+                onFeedback={onFeedback}
                 is3DView={is3DView}
               />
             ))}
           </div>
         )}
-      </div>
+      </main>
 
       {/* Scroll to bottom button */}
       {showScrollButton && (
@@ -409,7 +579,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
           type="button"
           onClick={scrollToBottom}
           aria-label="Scroll to bottom"
-          className="absolute bottom-32 right-5 z-20 p-2.5 rounded-full bg-white dark:bg-[#0E1522] border border-slate-200 dark:border-white/12 shadow-lg text-slate-600 dark:text-slate-300 hover:text-teal-500 transition-colors cursor-pointer"
+          className="min-h-11 min-w-11 flex items-center justify-center absolute bottom-32 right-5 z-20 rounded-full bg-[var(--surface)] border border-[var(--border)] shadow-lg text-[var(--muted)] hover:text-[var(--accent)] transition-colors cursor-pointer"
         >
           <ArrowDown className="w-4 h-4" />
         </button>
@@ -417,10 +587,10 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
 
       {/* Sticky Bottom Composer */}
       <div
-        className={`shrink-0 pt-3 z-10 ${
+        className={`shrink-0 pt-2 z-10 ${
           is3DView
-            ? 'bg-gradient-to-t from-[#eaf1f7]/92 via-[#eaf1f7]/60 dark:from-[#080C14]/92 dark:via-[#080C14]/60 to-transparent'
-            : 'bg-gradient-to-t from-[#f8fafc] via-[#f8fafc]/95 dark:from-[#080C14] dark:via-[#080C14]/95 to-transparent'
+            ? 'bg-gradient-to-t from-[#eaf1f7]/92 via-[#eaf1f7]/60 dark:from-[#0b0e14]/92 dark:via-[#0b0e14]/60 to-transparent'
+            : 'bg-gradient-to-t from-[var(--bg)] via-[var(--bg)]/95 to-transparent'
         }`}
       >
         <Composer
@@ -432,6 +602,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
           language={language}
           is3DView={is3DView}
           onOpenSponsors={onOpenSponsors}
+          draftPrompt={draftPrompt}
         />
       </div>
     </div>

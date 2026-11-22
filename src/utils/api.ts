@@ -41,9 +41,9 @@ function initBaseUrlFromQuery(): string {
 }
 
 export function getEnvApiBaseUrl(): string {
-  return typeof import.meta !== 'undefined' && import.meta.env?.VITE_API_BASE_URL
-    ? normalizeBaseUrl(String(import.meta.env.VITE_API_BASE_URL))
-    : '';
+  if (typeof import.meta === 'undefined' || !import.meta.env) return '';
+  const raw = import.meta.env.VITE_API_BASE || import.meta.env.VITE_API_BASE_URL || '';
+  return raw ? normalizeBaseUrl(String(raw)) : '';
 }
 
 export function getStoredApiBaseUrl(): string {
@@ -117,7 +117,8 @@ export async function testBackendConnection(customBase?: string): Promise<{
   if (customBase && isStaticOnlyHost(customBase.trim())) {
     return {
       ok: false,
-      message: 'GitHub Pages (*.github.io) only serves static files. Enter your Express server URL (e.g. Cloud Run, Render, or localhost:3000).',
+      message:
+        'GitHub Pages (*.github.io) only serves static files. Enter your Express server URL (e.g. Render, Cloud Run, or localhost:3000).',
     };
   }
   try {

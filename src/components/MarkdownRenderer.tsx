@@ -71,8 +71,8 @@ const CodeBlock: React.FC<CodeBlockProps> = ({ language, rawCode, children }) =>
         >
           {copied ? (
             <>
-              <Check className="w-3.5 h-3.5 text-teal-400" />
-              <span className="text-teal-400">Copied</span>
+              <Check className="w-3.5 h-3.5 text-emerald-400" />
+              <span className="text-emerald-400">Copied</span>
             </>
           ) : (
             <>
@@ -94,7 +94,7 @@ const CodeBlock: React.FC<CodeBlockProps> = ({ language, rawCode, children }) =>
 
 export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content }) => {
   return (
-    <div className="chatgpt-markdown text-[14px] sm:text-[15px] leading-relaxed text-neutral-800 dark:text-neutral-200 break-words [overflow-wrap:anywhere] space-y-2.5 w-full min-w-0 max-w-full overflow-hidden">
+    <div className="chatgpt-markdown text-[14px] sm:text-[15px] leading-relaxed text-[var(--text)] break-words [overflow-wrap:anywhere] space-y-2.5 w-full min-w-0 max-w-full overflow-hidden">
       <ReactMarkdown
         remarkPlugins={[remarkGfm, remarkMath]}
         rehypePlugins={[rehypeKatex, [rehypeHighlight, { detect: true, ignoreMissing: true }]]}
@@ -116,7 +116,7 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content }) =
             if (!isMultiline) {
               return (
                 <code
-                  className="px-1.5 py-0.5 mx-0.5 rounded-md bg-neutral-100 dark:bg-[#202026] text-teal-700 dark:text-teal-300 font-mono text-[12.5px] border border-neutral-200 dark:border-neutral-700/60"
+                  className="px-1.5 py-0.5 mx-0.5 rounded-md bg-[var(--surface-elevated)] text-rose-700 dark:text-rose-300 font-mono text-[12.5px] border border-[var(--border)]"
                   {...props}
                 >
                   {children}
@@ -133,28 +133,28 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content }) =
           },
           h1({ children }) {
             return (
-              <h1 className="text-xl sm:text-2xl font-bold text-neutral-900 dark:text-white mt-4 mb-2 pb-1.5 border-b border-neutral-200 dark:border-neutral-800">
+              <h1 className="text-xl sm:text-2xl font-bold text-[var(--text)] mt-4 mb-2 pb-1.5 border-b border-[var(--border)]">
                 {children}
               </h1>
             );
           },
           h2({ children }) {
             return (
-              <h2 className="text-lg sm:text-xl font-bold text-neutral-900 dark:text-white mt-3.5 mb-2">
+              <h2 className="text-lg sm:text-xl font-bold text-[var(--text)] mt-3.5 mb-2">
                 {children}
               </h2>
             );
           },
           h3({ children }) {
             return (
-              <h3 className="text-base sm:text-lg font-semibold text-neutral-800 dark:text-neutral-100 mt-3 mb-1.5">
+              <h3 className="text-base sm:text-lg font-semibold text-[var(--text)] mt-3 mb-1.5">
                 {children}
               </h3>
             );
           },
           h4({ children }) {
             return (
-              <h4 className="text-sm sm:text-base font-semibold text-neutral-700 dark:text-neutral-200 mt-2 mb-1">
+              <h4 className="text-sm sm:text-base font-semibold text-[var(--text)] mt-2 mb-1">
                 {children}
               </h4>
             );
@@ -163,44 +163,44 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content }) =
             return <p className="mb-2.5 leading-relaxed last:mb-0">{children}</p>;
           },
           ul({ children }) {
-            return <ul className="list-disc pl-5 my-2.5 space-y-1.5 text-neutral-700 dark:text-neutral-300">{children}</ul>;
+            return <ul className="list-disc pl-5 my-2.5 space-y-1.5 text-[var(--text)]/90">{children}</ul>;
           },
           ol({ children }) {
-            return <ol className="list-decimal pl-5 my-2.5 space-y-1.5 text-neutral-700 dark:text-neutral-300">{children}</ol>;
+            return <ol className="list-decimal pl-5 my-2.5 space-y-1.5 text-[var(--text)]/90">{children}</ol>;
           },
           li({ children }) {
             return <li className="leading-relaxed">{children}</li>;
           },
           blockquote({ children }) {
             return (
-              <blockquote className="my-3 px-4 py-2.5 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-100/70 dark:bg-[#16161a] text-neutral-700 dark:text-neutral-300">
+              <blockquote className="my-3 px-4 py-2.5 rounded-xl border border-[var(--border)] bg-[var(--surface-elevated)]/70 text-[var(--muted)]">
                 {children}
               </blockquote>
             );
           },
           table({ children }) {
             return (
-              <div className="overflow-x-auto code-scrollbar my-3.5 border border-neutral-200 dark:border-neutral-800 rounded-xl shadow-xs">
-                <table className="min-w-full text-left text-xs sm:text-sm divide-y divide-neutral-200 dark:divide-neutral-800 bg-white dark:bg-[#121216] tabular-nums">
+              <div className="overflow-x-auto code-scrollbar my-3.5 border border-[var(--border)] rounded-xl shadow-xs">
+                <table className="min-w-full text-left text-xs sm:text-sm divide-y divide-[var(--border)] bg-[var(--surface)] tabular-nums">
                   {children}
                 </table>
               </div>
             );
           },
           thead({ children }) {
-            return <thead className="bg-neutral-50 dark:bg-[#1a1a20] text-neutral-800 dark:text-neutral-200 font-semibold">{children}</thead>;
+            return <thead className="bg-[var(--surface-elevated)] text-[var(--text)] font-semibold">{children}</thead>;
           },
           tbody({ children }) {
-            return <tbody className="divide-y divide-neutral-100 dark:divide-neutral-800/60 text-neutral-700 dark:text-neutral-300">{children}</tbody>;
+            return <tbody className="divide-y divide-[var(--border)] text-[var(--text)]/90">{children}</tbody>;
           },
           tr({ children }) {
-            return <tr className="hover:bg-neutral-50 dark:hover:bg-neutral-800/30 transition-colors">{children}</tr>;
+            return <tr className="hover:bg-[var(--surface-elevated)]/50 transition-colors">{children}</tr>;
           },
           th({ children }) {
-            return <th className="px-4 py-2.5 font-semibold text-neutral-900 dark:text-neutral-100">{children}</th>;
+            return <th className="px-4 py-2.5 font-semibold text-[var(--text)]">{children}</th>;
           },
           td({ children }) {
-            return <td className="px-4 py-2.5 text-neutral-700 dark:text-neutral-300">{children}</td>;
+            return <td className="px-4 py-2.5 text-[var(--text)]/90">{children}</td>;
           },
           a({ href, children }) {
             const safeHref = href && /^https?:\/\//i.test(href) ? href : '#';
@@ -209,7 +209,7 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content }) =
                 href={safeHref}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-teal-600 dark:text-teal-400 hover:text-teal-500 dark:hover:text-teal-300 underline underline-offset-2 transition-colors font-medium"
+                className="text-rose-600 dark:text-rose-400 hover:text-rose-500 dark:hover:text-rose-300 underline underline-offset-2 transition-colors font-medium"
               >
                 {children}
               </a>
