@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { getServerConfig, auditSecurityEvent } from './config.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -119,9 +120,16 @@ export function resetRateLimit(key: string): void {
   rateLimitMap.delete(key);
 }
 
-function isDesignatedAdminEmail(emailOrIdentifier: string): boolean {
-  const configuredAdmin = (process.env.ADMIN_EMAIL || 'mr216873@gmail.com').trim().toLowerCase();
+function isConfiguredAdminEmail(emailOrIdentifier: string): boolean {
+  const configuredAdmin = getServerConfig().adminEmail;
+  if (!configuredAdmin) return false;
   return emailOrIdentifier.trim().toLowerCase() === configuredAdmin;
+}
+
+function timingSafeCompareStrings(a: string, b: string): boolean {
+  const digestA = crypto.createHash('sha256').update(a).digest();
+  const digestB = crypto.createHash('sha256').update(b).digest();
+  return crypto.timingSafeEqual(digestA, digestB);
 }
 
 function loadUsers(): Record<string, UserRecord> {
@@ -135,15 +143,10 @@ function loadUsers(): Record<string, UserRecord> {
       return {};
     }
     const entries = Object.values(parsed);
-    const hasAdmin = entries.some((u) => u.role === 'admin');
     let dirty = false;
-    for (let i = 0; i < entries.length; i++) {
-      const u = entries[i];
+    for (const u of entries) {
       if (!u.role) {
-        u.role = !hasAdmin && (i === 0 || isDesignatedAdminEmail(u.email)) ? 'admin' : 'user';
-        dirty = true;
-      } else if (isDesignatedAdminEmail(u.email) && u.role !== 'admin') {
-        u.role = 'admin';
+        u.role = 'user';
         dirty = true;
       }
     }
@@ -259,8 +262,8 @@ export function registerUser(
   const userId = `usr_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
   const salt = crypto.randomBytes(32).toString('hex');
   const passwordHash = hashPassword(password, salt);
-  const existingAdmins = Object.values(users).some((u) => u.role === 'admin');
-  const role: 'admin' | 'user' = !existingAdmins || isDesignatedAdminEmail(targetEmail) ? 'admin' : 'user';
+  // Least-privilege by default: new accounts always start as standard users.
+  const role: 'admin' | 'user' = 'user';
 
   const now = new Date().toISOString();
   const newUser: UserRecord = {
@@ -282,6 +285,7 @@ export function registerUser(
 
   users[userId] = newUser;
   saveUsers(users);
+  auditSecurityEvent('user_registered', { userId, role });
 
   const token = issueSessionForUser(newUser);
   const { passwordHash: _, salt: __, ...safeUser } = newUser;
@@ -317,10 +321,69 @@ export function authenticateUser(
   user.lastLogin = new Date().toISOString();
   users[user.id] = user;
   saveUsers(users);
+  auditSecurityEvent('user_login_success', { userId: user.id, role: user.role });
 
   const token = issueSessionForUser(user);
   const { passwordHash: _, salt: __, ...safeUser } = user;
   return { success: true, user: safeUser, token };
+}
+
+export function getAdminBootstrapStatus(): {
+  hasAdmin: boolean;
+  passcodeConfigured: boolean;
+  adminEmailRestricted: boolean;
+} {
+  const users = loadUsers();
+  const cfg = getServerConfig();
+  return {
+    hasAdmin: Object.values(users).some((u) => u.role === 'admin'),
+    passcodeConfigured: Boolean(cfg.adminClaimPasscode),
+    adminEmailRestricted: Boolean(cfg.adminEmail),
+  };
+}
+
+export function claimAdminRole(
+  userId: string,
+  passcode?: string
+): { success: boolean; user?: Omit<UserRecord, 'passwordHash' | 'salt'>; error?: string } {
+  const users = loadUsers();
+  const user = users[userId];
+  if (!user) {
+    return { success: false, error: 'Account not found.' };
+  }
+  if (user.role === 'admin') {
+    const { passwordHash: _, salt: __, ...safeUser } = user;
+    return { success: true, user: safeUser };
+  }
+
+  const cfg = getServerConfig();
+  const hasExistingAdmin = Object.values(users).some((u) => u.role === 'admin');
+
+  if (cfg.adminEmail && !isConfiguredAdminEmail(user.email)) {
+    auditSecurityEvent('admin_claim_denied_email', { userId });
+    return { success: false, error: 'This account is not authorized to claim administrator access.' };
+  }
+
+  if (cfg.adminClaimPasscode) {
+    if (!passcode || !timingSafeCompareStrings(passcode, cfg.adminClaimPasscode)) {
+      auditSecurityEvent('admin_claim_denied_passcode', { userId });
+      return { success: false, error: 'Invalid administrator passcode.' };
+    }
+  } else if (hasExistingAdmin) {
+    auditSecurityEvent('admin_claim_denied_locked', { userId });
+    return {
+      success: false,
+      error: 'An administrator account already exists. Configure ADMIN_CLAIM_PASSCODE on the server to grant additional admin access.',
+    };
+  }
+
+  user.role = 'admin';
+  users[user.id] = user;
+  saveUsers(users);
+  auditSecurityEvent('admin_role_claimed', { userId: user.id });
+
+  const { passwordHash: _, salt: __, ...safeUser } = user;
+  return { success: true, user: safeUser };
 }
 
 export function getUserByToken(token: string): Omit<UserRecord, 'passwordHash' | 'salt'> | null {

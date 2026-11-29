@@ -23,6 +23,7 @@ interface AdminModelsModalProps {
   isOpen: boolean;
   onClose: () => void;
   onCatalogueUpdated: () => void;
+  authToken?: string | null;
   is3DView?: boolean;
 }
 
@@ -32,6 +33,7 @@ export const AdminModelsModal: React.FC<AdminModelsModalProps> = ({
   isOpen,
   onClose,
   onCatalogueUpdated,
+  authToken,
   is3DView = false
 }) => {
   const [catalogue, setCatalogue] = useState<AdminCatalogueStore | null>(null);
@@ -64,18 +66,23 @@ export const AdminModelsModal: React.FC<AdminModelsModalProps> = ({
     setDailySpendCapUsd(store.dailySpendCapUsd);
   };
 
-  const fetchCatalogue = useCallback(async () => {
-    const token = localStorage.getItem('camellia_auth_token');
-    if (!token) {
-      setErrorMsg('Please sign in as an administrator to manage the model catalogue.');
-      return;
-    }
+  const getRequestHeaders = useCallback(
+    (includeJson = false): Record<string, string> => {
+      const headers: Record<string, string> = { 'X-Requested-With': 'CamelliaAI' };
+      if (includeJson) headers['Content-Type'] = 'application/json';
+      if (authToken) headers.Authorization = `Bearer ${authToken}`;
+      return headers;
+    },
+    [authToken]
+  );
 
+  const fetchCatalogue = useCallback(async () => {
     setIsLoading(true);
     setErrorMsg('');
     try {
       const res = await fetch(getApiUrl('/api/admin/catalogue'), {
-        headers: { Authorization: `Bearer ${token}` }
+        headers: getRequestHeaders(),
+        credentials: 'include',
       });
       if (!isJsonResponse(res)) {
         throw new Error('Admin catalogue endpoint requires the Express backend server.');
@@ -92,7 +99,7 @@ export const AdminModelsModal: React.FC<AdminModelsModalProps> = ({
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [getRequestHeaders]);
 
   useEffect(() => {
     if (isOpen) {
@@ -105,16 +112,14 @@ export const AdminModelsModal: React.FC<AdminModelsModalProps> = ({
   if (!isOpen) return null;
 
   const handleRefreshFromProviders = async () => {
-    const token = localStorage.getItem('camellia_auth_token');
-    if (!token) return;
-
     setIsRefreshing(true);
     setErrorMsg('');
     setInfoMsg('');
     try {
       const res = await fetch(getApiUrl('/api/admin/catalogue/refresh'), {
         method: 'POST',
-        headers: { Authorization: `Bearer ${token}` }
+        headers: getRequestHeaders(),
+        credentials: 'include',
       });
       if (!isJsonResponse(res)) {
         throw new Error('Backend server is unavailable.');
@@ -141,9 +146,6 @@ export const AdminModelsModal: React.FC<AdminModelsModalProps> = ({
   };
 
   const handleUpdateModelStatus = async (modelId: string, status: ModelReviewStatus) => {
-    const token = localStorage.getItem('camellia_auth_token');
-    if (!token) return;
-
     setBusyModelId(modelId);
     setErrorMsg('');
     setInfoMsg('');
@@ -152,10 +154,8 @@ export const AdminModelsModal: React.FC<AdminModelsModalProps> = ({
         getApiUrl(`/api/admin/catalogue/models/${encodeURIComponent(modelId)}`),
         {
           method: 'PATCH',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`
-          },
+          headers: getRequestHeaders(true),
+          credentials: 'include',
           body: JSON.stringify({ status })
         }
       );
@@ -179,19 +179,14 @@ export const AdminModelsModal: React.FC<AdminModelsModalProps> = ({
 
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
-    const token = localStorage.getItem('camellia_auth_token');
-    if (!token) return;
-
     setIsSavingSettings(true);
     setErrorMsg('');
     setInfoMsg('');
     try {
       const res = await fetch(getApiUrl('/api/admin/catalogue/settings'), {
         method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`
-        },
+        headers: getRequestHeaders(true),
+        credentials: 'include',
         body: JSON.stringify({
           defaultModelId,
           fallbackModelId: fallbackModelId || null,

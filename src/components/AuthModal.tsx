@@ -39,6 +39,7 @@ interface AuthModalProps {
   isOpen: boolean;
   onClose: () => void;
   currentUser: AuthUser | null;
+  authToken?: string | null;
   onAuthSuccess: (user: AuthUser, token: string) => void;
   onUserUpdated?: (user: AuthUser) => void;
   onSessionExpired?: () => void;
@@ -53,6 +54,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   isOpen,
   onClose,
   currentUser,
+  authToken,
   onAuthSuccess,
   onUserUpdated,
   onSessionExpired,
@@ -74,18 +76,48 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [isSavingNotes, setIsSavingNotes] = useState(false);
   const [userNotes, setUserNotes] = useState(currentUser?.savedData?.notes || '');
   const [notesSaved, setNotesSaved] = useState(false);
+  const [adminStatus, setAdminStatus] = useState<{
+    hasAdmin: boolean;
+    passcodeConfigured: boolean;
+    adminEmailRestricted: boolean;
+  } | null>(null);
+  const [adminPasscode, setAdminPasscode] = useState('');
+  const [isClaimingAdmin, setIsClaimingAdmin] = useState(false);
+
+  const buildAuthHeaders = (includeJson = false): Record<string, string> => {
+    const headers: Record<string, string> = { 'X-Requested-With': 'CamelliaAI' };
+    if (includeJson) headers['Content-Type'] = 'application/json';
+    if (authToken) headers.Authorization = `Bearer ${authToken}`;
+    return headers;
+  };
 
   useEffect(() => {
     if (isOpen) {
       setUserNotes(currentUser?.savedData?.notes || '');
       setErrorMsg('');
       setNotesSaved(false);
+      setAdminPasscode('');
+      if (currentUser && currentUser.role !== 'admin') {
+        fetch(getApiUrl('/api/auth/admin-status'), { credentials: 'include' })
+          .then((r) => (r.ok && isJsonResponse(r) ? r.json() : null))
+          .then((data) => {
+            if (data?.success) {
+              setAdminStatus({
+                hasAdmin: Boolean(data.hasAdmin),
+                passcodeConfigured: Boolean(data.passcodeConfigured),
+                adminEmailRestricted: Boolean(data.adminEmailRestricted),
+              });
+            }
+          })
+          .catch(() => {});
+      }
     } else {
       setSuccessMsg('');
       setErrorMsg('');
       setShowPassword(false);
+      setAdminPasscode('');
     }
-  }, [isOpen, currentUser?.id, currentUser?.savedData?.notes]);
+  }, [isOpen, currentUser?.id, currentUser?.role, currentUser?.savedData?.notes]);
 
   if (!isOpen) return null;
 
@@ -144,7 +176,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
       const res = await fetch(endpoint, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'CamelliaAI' },
+        credentials: 'include',
         body: JSON.stringify(payload)
       });
 
@@ -170,22 +203,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   };
 
   const handleSaveNotes = async () => {
-    const token = localStorage.getItem('camellia_auth_token');
-    if (!token) {
-      onSessionExpired?.();
-      setErrorMsg('Your session has expired. Please sign in again.');
-      return;
-    }
-
     setIsSavingNotes(true);
     setErrorMsg('');
     try {
       const res = await fetch(getApiUrl('/api/auth/sync-data'), {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`
-        },
+        headers: buildAuthHeaders(true),
+        credentials: 'include',
         body: JSON.stringify({ notes: userNotes })
       });
 
@@ -237,14 +261,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   };
 
   const handleRestoreChats = async () => {
-    const token = localStorage.getItem('camellia_auth_token');
-    if (!token || !onRestoreChatsFromServer) return;
+    if (!onRestoreChatsFromServer) return;
     setIsSyncing(true);
     setErrorMsg('');
     setSuccessMsg('');
     try {
       const res = await fetch(getApiUrl('/api/auth/me'), {
-        headers: { Authorization: `Bearer ${token}` }
+        headers: buildAuthHeaders(),
+        credentials: 'include',
       });
 
       if (res.status === 401) {
@@ -273,6 +297,34 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       setErrorMsg(err.message || 'Failed to restore conversations.');
     } finally {
       setIsSyncing(false);
+    }
+  };
+
+  const handleClaimAdmin = async () => {
+    setIsClaimingAdmin(true);
+    setErrorMsg('');
+    setSuccessMsg('');
+    try {
+      const res = await fetch(getApiUrl('/api/auth/claim-admin'), {
+        method: 'POST',
+        headers: buildAuthHeaders(true),
+        credentials: 'include',
+        body: JSON.stringify(adminPasscode.trim() ? { passcode: adminPasscode.trim() } : {}),
+      });
+      if (!isJsonResponse(res)) {
+        throw new Error('Backend server is unavailable.');
+      }
+      const data = await res.json();
+      if (!res.ok || !data.success || !data.user) {
+        throw new Error(data.error || 'Could not claim administrator role.');
+      }
+      onUserUpdated?.(data.user);
+      setAdminPasscode('');
+      setSuccessMsg('Administrator access verified and enabled for this account.');
+    } catch (err: any) {
+      setErrorMsg(err.message || 'Administrator verification failed.');
+    } finally {
+      setIsClaimingAdmin(false);
     }
   };
 
@@ -433,6 +485,41 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   <span>Manage Model Catalogue (Admin)</span>
                 </button>
               )}
+
+              {currentUser.role !== 'admin' &&
+                adminStatus &&
+                (!adminStatus.hasAdmin || adminStatus.passcodeConfigured) && (
+                  <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-[#0B111C] border border-slate-200 dark:border-white/10 space-y-2.5">
+                    <div>
+                      <h4 className="text-xs font-semibold flex items-center gap-1.5">
+                        <KeyRound className="w-3.5 h-3.5 text-teal-500" />
+                        <span>Administrator Access</span>
+                      </h4>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                        {adminStatus.passcodeConfigured
+                          ? 'Enter the server ADMIN_CLAIM_PASSCODE to enable model governance.'
+                          : 'No administrator is claimed yet. Claim the one-time owner admin role for this server.'}
+                      </p>
+                    </div>
+                    {adminStatus.passcodeConfigured && (
+                      <input
+                        type="password"
+                        value={adminPasscode}
+                        onChange={(e) => setAdminPasscode(e.target.value)}
+                        placeholder="Enter ADMIN_CLAIM_PASSCODE"
+                        className="w-full px-3 py-2 text-xs rounded-xl bg-white dark:bg-[#080C14] border border-slate-200 dark:border-white/12 text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:border-teal-500 font-mono"
+                      />
+                    )}
+                    <button
+                      type="button"
+                      onClick={handleClaimAdmin}
+                      disabled={isClaimingAdmin || (adminStatus.passcodeConfigured && !adminPasscode.trim())}
+                      className="w-full py-2 rounded-xl bg-teal-500/15 hover:bg-teal-500/25 border border-teal-500/30 text-teal-700 dark:text-teal-300 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      {isClaimingAdmin ? 'Verifying...' : 'Claim Administrator Access'}
+                    </button>
+                  </div>
+                )}
 
               {/* Log Out */}
               <button

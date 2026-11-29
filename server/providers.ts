@@ -1,5 +1,6 @@
 import { GoogleGenAI, ThinkingLevel } from '@google/genai';
 import { CatalogModelEntry } from './modelRegistry.js';
+import { getServerConfig } from './config.js';
 
 export interface HistoryTurn {
   role: 'user' | 'assistant' | 'model';
@@ -24,7 +25,7 @@ export interface StreamCallbacks {
 
 function getGenAIClient(): GoogleGenAI {
   return new GoogleGenAI({
-    apiKey: process.env.GEMINI_API_KEY,
+    apiKey: getServerConfig().geminiApiKey,
     httpOptions: {
       headers: {
         'User-Agent': 'aistudio-build',
@@ -327,7 +328,7 @@ export async function streamFromProvider(params: {
   }
 
   if (modelEntry.provider === 'anthropic') {
-    const apiKey = process.env.ANTHROPIC_API_KEY;
+    const apiKey = getServerConfig().anthropicApiKey;
     if (!apiKey) {
       const err: any = new Error('ANTHROPIC_API_KEY missing');
       err.status = 401;
@@ -446,7 +447,7 @@ export async function streamFromProvider(params: {
   }
 
   // OpenRouter adapter (OpenAI-compatible SSE)
-  const orKey = process.env.OPENROUTER_API_KEY;
+  const orKey = getServerConfig().openRouterApiKey;
   if (!orKey) {
     const err: any = new Error('OPENROUTER_API_KEY missing');
     err.status = 401;

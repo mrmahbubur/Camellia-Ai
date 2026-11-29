@@ -1,14 +1,27 @@
-import express, { Request, Response } from 'express';
+import express, { NextFunction, Request, Response } from 'express';
 import cors from 'cors';
+import helmet from 'helmet';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import fs from 'fs';
+import { getServerConfig, auditSecurityEvent } from './server/config.js';
+import {
+  chatRequestSchema,
+  signupSchema,
+  loginSchema,
+  claimAdminSchema,
+  syncDataSchema,
+  adminUpdateModelSchema,
+  adminUpdateSettingsSchema,
+} from './server/validation.js';
 import {
   registerUser,
   authenticateUser,
   getUserByToken,
   updateUserData,
   revokeSession,
+  getAdminBootstrapStatus,
+  claimAdminRole,
   checkRateLimit,
   resetRateLimit
 } from './server/authStore.js';
@@ -33,30 +46,61 @@ import {
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+const config = getServerConfig();
 const app = express();
 app.set('trust proxy', 1);
-const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
+app.disable('x-powered-by');
+const PORT = config.port;
 
-// Security Headers
-app.use((_req: Request, res: Response, next) => {
-  res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
-  res.setHeader('X-XSS-Protection', '1; mode=block');
-  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+// Force HTTPS in production (skip local loopback and internal health checks)
+app.use((req: Request, res: Response, next: NextFunction) => {
+  if (config.isProd && req.path !== '/api/health') {
+    const forwardedProto = String(req.header('x-forwarded-proto') || '').split(',')[0].trim().toLowerCase();
+    const host = (req.header('host') || '').toLowerCase();
+    const isLocal = host.startsWith('localhost') || host.startsWith('127.0.0.1');
+    if (forwardedProto === 'http' && !isLocal) {
+      return res.redirect(301, `https://${req.header('host')}${req.originalUrl}`);
+    }
+  }
+  next();
+});
+
+// Security Headers via Helmet (CSP frame-ancestors allows AI Studio iframe preview cleanly)
+app.use(
+  helmet({
+    frameguard: false,
+    crossOriginEmbedderPolicy: false,
+    crossOriginOpenerPolicy: { policy: 'same-origin-allow-popups' },
+    referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
+    hsts: config.isProd ? { maxAge: 31536000, includeSubDomains: true } : false,
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: ["'self'"],
+        scriptSrc: ["'self'", "'unsafe-inline'", 'blob:'],
+        styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com', 'https://cdn.jsdelivr.net'],
+        fontSrc: ["'self'", 'https://fonts.gstatic.com', 'https://cdn.jsdelivr.net', 'data:'],
+        imgSrc: ["'self'", 'data:', 'blob:', 'https:'],
+        workerSrc: ["'self'", 'blob:'],
+        connectSrc: ["'self'", 'https:'],
+        frameAncestors: ["'self'", 'https://aistudio.google.com', 'https://*.google.com'],
+        objectSrc: ["'none'"],
+        baseUri: ["'self'"],
+        upgradeInsecureRequests: config.isProd ? [] : null,
+      },
+    },
+  })
+);
+app.use((_req: Request, res: Response, next: NextFunction) => {
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(self), geolocation=()');
   next();
 });
 
-const allowedOrigins = (process.env.CORS_ORIGIN || '')
-  .split(',')
-  .map((o) => o.trim().replace(/\/+$/, ''))
-  .filter(Boolean);
-
+// Strict CORS: allow same-host origins and explicit CORS_ORIGIN allowlist only (no wildcard reflection)
 app.use(
   cors((req, callback) => {
     const requestOrigin = req.header('Origin');
-    if (!requestOrigin || allowedOrigins.length === 0) {
-      return callback(null, { origin: true });
+    if (!requestOrigin) {
+      return callback(null, { origin: false });
     }
 
     const normalizedOrigin = requestOrigin.replace(/\/+$/, '');
@@ -69,10 +113,9 @@ app.use(
 
     if (
       isSameHost ||
-      allowedOrigins.includes('*') ||
-      allowedOrigins.includes(normalizedOrigin)
+      config.corsOrigins.includes(normalizedOrigin)
     ) {
-      return callback(null, { origin: true });
+      return callback(null, { origin: true, credentials: true });
     }
 
     return callback(null, { origin: false });
@@ -129,23 +172,99 @@ function condenseOlderTurns(turns: HistoryTurn[]): HistoryTurn[] {
   return [{ role: 'user', text: summaryText }, ...recent];
 }
 
-function requireAdminUser(req: Request, res: Response) {
+const SESSION_COOKIE_NAME = 'camellia_session';
+
+function parseCookieHeader(cookieHeader?: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!cookieHeader) return out;
+  for (const part of cookieHeader.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx <= 0) continue;
+    const key = part.slice(0, idx).trim();
+    const val = part.slice(idx + 1).trim();
+    if (key) {
+      try {
+        out[key] = decodeURIComponent(val);
+      } catch {
+        out[key] = val;
+      }
+    }
+  }
+  return out;
+}
+
+function isRequestHttps(req: Request): boolean {
+  const forwardedProto = String(req.header('x-forwarded-proto') || '').split(',')[0].trim().toLowerCase();
+  return req.secure || forwardedProto === 'https' || config.isProd;
+}
+
+function setSessionCookie(req: Request, res: Response, token: string): void {
+  const secureAttr = isRequestHttps(req) ? '; Secure; SameSite=None; Partitioned' : '; SameSite=Lax';
+  const maxAge = 60 * 60 * 24 * 14;
+  res.setHeader(
+    'Set-Cookie',
+    `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; HttpOnly; Max-Age=${maxAge}${secureAttr}`
+  );
+}
+
+function clearSessionCookie(req: Request, res: Response): void {
+  const secureAttr = isRequestHttps(req) ? '; Secure; SameSite=None; Partitioned' : '; SameSite=Lax';
+  res.setHeader(
+    'Set-Cookie',
+    `${SESSION_COOKIE_NAME}=; Path=/; HttpOnly; Max-Age=0${secureAttr}`
+  );
+}
+
+function verifyMutationOrigin(req: Request): boolean {
+  if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') return true;
+  if (req.header('X-Requested-With')) return true;
+  const origin = req.header('Origin')?.replace(/\/+$/, '');
+  const host = req.header('x-forwarded-host') || req.header('host');
+  if (!origin) return false;
+  if (host && (origin === `https://${host}` || origin === `http://${host}`)) return true;
+  return config.corsOrigins.includes(origin);
+}
+
+function extractAuthSession(req: Request): { token: string | null; viaCookie: boolean } {
   const authHeader = req.headers.authorization;
-  if (!authHeader?.startsWith('Bearer ')) {
-    res.status(401).json({ success: false, error: 'Authentication required for admin actions.' });
+  if (authHeader?.startsWith('Bearer ')) {
+    const bearer = authHeader.slice(7).trim();
+    if (bearer) return { token: bearer, viaCookie: false };
+  }
+  const cookies = parseCookieHeader(req.headers.cookie);
+  if (cookies[SESSION_COOKIE_NAME]) {
+    return { token: cookies[SESSION_COOKIE_NAME], viaCookie: true };
+  }
+  return { token: null, viaCookie: false };
+}
+
+function requireAuthenticatedUser(req: Request, res: Response) {
+  const { token, viaCookie } = extractAuthSession(req);
+  if (!token) {
+    res.status(401).json({ success: false, error: 'Authentication required.' });
     return null;
   }
-  const token = authHeader.split(' ')[1];
+  if (viaCookie && !verifyMutationOrigin(req)) {
+    res.status(403).json({ success: false, error: 'Cross-site request validation failed.' });
+    return null;
+  }
   const user = getUserByToken(token);
   if (!user) {
     res.status(401).json({ success: false, error: 'Invalid or expired session.' });
     return null;
   }
-  if (user.role !== 'admin') {
+  return { user, token };
+}
+
+function requireAdminUser(req: Request, res: Response) {
+  const auth = requireAuthenticatedUser(req, res);
+  if (!auth) return null;
+  if (auth.user.role !== 'admin') {
+    auditSecurityEvent('admin_access_denied', { userId: auth.user.id, path: req.path });
     res.status(403).json({ success: false, error: 'Administrator privileges required.' });
     return null;
   }
-  return user;
+  return auth.user;
 }
 
 // Health & Dynamic Model Catalog
@@ -154,7 +273,7 @@ app.get('/api/health', (_req: Request, res: Response) => {
     status: 'ok',
     app: 'Camellia AI',
     timestamp: new Date().toISOString(),
-    hasApiKey: Boolean(process.env.GEMINI_API_KEY || process.env.OPENROUTER_API_KEY),
+    hasApiKey: Boolean(config.geminiApiKey || config.openRouterApiKey),
     providers: getProviderKeyStatus(),
     privacy: {
       chatStorage: 'browser-only',
@@ -182,6 +301,7 @@ app.get('/api/admin/catalogue', (req: Request, res: Response) => {
 app.post('/api/admin/catalogue/refresh', async (req: Request, res: Response) => {
   const admin = requireAdminUser(req, res);
   if (!admin) return;
+  auditSecurityEvent('admin_catalogue_refresh', { adminId: admin.id });
   const result = await refreshCatalogueFromProviders();
   res.json({
     success: true,
@@ -195,30 +315,48 @@ app.post('/api/admin/catalogue/refresh', async (req: Request, res: Response) => 
 app.patch('/api/admin/catalogue/models/:id', (req: Request, res: Response) => {
   const admin = requireAdminUser(req, res);
   if (!admin) return;
+  const parsed = adminUpdateModelSchema.safeParse(req.body || {});
+  if (!parsed.success) {
+    return res.status(400).json({
+      success: false,
+      error: parsed.error.issues[0]?.message || 'Invalid model update parameters.',
+    });
+  }
   const rawId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
   const modelId = decodeURIComponent(rawId || '');
-  const { status, pricingTier, name, pricingNote } = req.body || {};
-  const result = updateModelEntry(modelId, { status, pricingTier, name, pricingNote });
+  if (!modelId || modelId.length > 200) {
+    return res.status(400).json({ success: false, error: 'Invalid model identifier.' });
+  }
+  const result = updateModelEntry(modelId, parsed.data);
   if (!result.ok) {
     return res.status(400).json({ success: false, error: result.error });
   }
+  auditSecurityEvent('admin_model_updated', {
+    adminId: admin.id,
+    modelId,
+    status: parsed.data.status,
+  });
   return res.json({ success: true, catalogue: result.store });
 });
 
 app.patch('/api/admin/catalogue/settings', (req: Request, res: Response) => {
   const admin = requireAdminUser(req, res);
   if (!admin) return;
-  const { defaultModelId, fallbackModelId, enforceFreeModelsOnly, maxOutputTokens, dailySpendCapUsd } = req.body || {};
-  const result = updateRegistrySettings({
-    defaultModelId,
-    fallbackModelId,
-    enforceFreeModelsOnly,
-    maxOutputTokens,
-    dailySpendCapUsd,
-  });
+  const parsed = adminUpdateSettingsSchema.safeParse(req.body || {});
+  if (!parsed.success) {
+    return res.status(400).json({
+      success: false,
+      error: parsed.error.issues[0]?.message || 'Invalid registry settings.',
+    });
+  }
+  const result = updateRegistrySettings(parsed.data);
   if (!result.ok) {
     return res.status(400).json({ success: false, error: result.error });
   }
+  auditSecurityEvent('admin_settings_updated', {
+    adminId: admin.id,
+    enforceFreeModelsOnly: parsed.data.enforceFreeModelsOnly,
+  });
   return res.json({ success: true, catalogue: result.store });
 });
 
@@ -248,9 +386,7 @@ app.get('/api/voice/config', (_req: Request, res: Response) => {
 
 // Authentication Endpoints
 app.post('/api/auth/signup', (req: Request, res: Response) => {
-  const { usernameOrEmail, password, passwordConfirm } = req.body;
   const ip = req.ip || req.socket.remoteAddress || 'unknown';
-
   const rateCheck = checkRateLimit(`signup_${ip}`, 10, 60000);
   if (!rateCheck.allowed) {
     return res.status(429).json({
@@ -259,6 +395,15 @@ app.post('/api/auth/signup', (req: Request, res: Response) => {
     });
   }
 
+  const parsed = signupSchema.safeParse(req.body || {});
+  if (!parsed.success) {
+    return res.status(400).json({
+      success: false,
+      error: parsed.error.issues[0]?.message || 'Invalid registration fields.',
+    });
+  }
+
+  const { usernameOrEmail, password, passwordConfirm } = parsed.data;
   if (passwordConfirm !== undefined && password !== passwordConfirm) {
     return res.status(400).json({
       success: false,
@@ -266,63 +411,96 @@ app.post('/api/auth/signup', (req: Request, res: Response) => {
     });
   }
 
-  const result = registerUser(usernameOrEmail || '', password || '');
-  if (!result.success) {
+  const result = registerUser(usernameOrEmail, password);
+  if (!result.success || !result.token) {
     return res.status(400).json(result);
   }
+  setSessionCookie(req, res, result.token);
   return res.json(result);
 });
 
 app.post('/api/auth/login', (req: Request, res: Response) => {
-  const { usernameOrEmail, password } = req.body || {};
   const ip = req.ip || req.socket.remoteAddress || 'unknown';
-  const normalizedId = typeof usernameOrEmail === 'string' ? usernameOrEmail.trim().toLowerCase() : '';
-  const rateKey = `login_${ip}_${normalizedId}`;
+  const parsed = loginSchema.safeParse(req.body || {});
+  if (!parsed.success) {
+    return res.status(400).json({
+      success: false,
+      error: parsed.error.issues[0]?.message || 'Username/email and password are required.',
+    });
+  }
 
+  const normalizedId = parsed.data.usernameOrEmail.trim().toLowerCase();
+  const rateKey = `login_${ip}_${normalizedId}`;
   const rateCheck = checkRateLimit(rateKey, 15, 60000);
   if (!rateCheck.allowed) {
+    auditSecurityEvent('login_rate_limited', { ip, identifier: normalizedId });
     return res.status(429).json({
       success: false,
       error: `Too many login attempts. Please wait ${rateCheck.retryAfter}s.`,
     });
   }
 
-  const result = authenticateUser(normalizedId, typeof password === 'string' ? password : '');
-  if (!result.success) {
+  const result = authenticateUser(normalizedId, parsed.data.password);
+  if (!result.success || !result.token) {
+    auditSecurityEvent('login_failed', { ip, identifier: normalizedId });
     return res.status(401).json(result);
   }
   resetRateLimit(rateKey);
+  setSessionCookie(req, res, result.token);
   return res.json(result);
 });
 
 app.get('/api/auth/me', (req: Request, res: Response) => {
-  const authHeader = req.headers.authorization;
-  if (!authHeader?.startsWith('Bearer ')) {
-    return res.status(401).json({ success: false, error: 'Unauthorized' });
+  const auth = requireAuthenticatedUser(req, res);
+  if (!auth) return;
+  return res.json({ success: true, user: auth.user });
+});
+
+app.get('/api/auth/admin-status', (_req: Request, res: Response) => {
+  res.json({ success: true, ...getAdminBootstrapStatus() });
+});
+
+app.post('/api/auth/claim-admin', (req: Request, res: Response) => {
+  const auth = requireAuthenticatedUser(req, res);
+  if (!auth) return;
+
+  const ip = req.ip || req.socket.remoteAddress || 'unknown';
+  const rateCheck = checkRateLimit(`claim_admin_${ip}_${auth.user.id}`, 8, 60000);
+  if (!rateCheck.allowed) {
+    return res.status(429).json({
+      success: false,
+      error: `Too many admin verification attempts. Please wait ${rateCheck.retryAfter}s.`,
+    });
   }
 
-  const token = authHeader.split(' ')[1];
-  const user = getUserByToken(token);
-  if (!user) {
-    return res.status(401).json({ success: false, error: 'Invalid or expired session' });
+  const parsed = claimAdminSchema.safeParse(req.body || {});
+  if (!parsed.success) {
+    return res.status(400).json({
+      success: false,
+      error: parsed.error.issues[0]?.message || 'Invalid admin claim payload.',
+    });
   }
 
-  return res.json({ success: true, user });
+  const result = claimAdminRole(auth.user.id, parsed.data.passcode);
+  if (!result.success) {
+    return res.status(403).json(result);
+  }
+  return res.json({ success: true, user: result.user });
 });
 
 app.post('/api/auth/sync-data', (req: Request, res: Response) => {
-  const authHeader = req.headers.authorization;
-  if (!authHeader?.startsWith('Bearer ')) {
-    return res.status(401).json({ success: false, error: 'Unauthorized' });
+  const auth = requireAuthenticatedUser(req, res);
+  if (!auth) return;
+
+  const parsed = syncDataSchema.safeParse(req.body || {});
+  if (!parsed.success) {
+    return res.status(400).json({
+      success: false,
+      error: parsed.error.issues[0]?.message || 'Invalid account sync payload.',
+    });
   }
 
-  const token = authHeader.split(' ')[1];
-  const user = getUserByToken(token);
-  if (!user) {
-    return res.status(401).json({ success: false, error: 'Invalid or expired session' });
-  }
-
-  const payload = req.body?.savedData && typeof req.body.savedData === 'object' ? req.body.savedData : req.body || {};
+  const payload = parsed.data.savedData || parsed.data;
   const cleanData: Record<string, any> = {};
   if (typeof payload.notes === 'string') cleanData.notes = payload.notes.slice(0, 10000);
   if (payload.themePreference === 'dark' || payload.themePreference === 'light') {
@@ -335,19 +513,23 @@ app.post('/api/auth/sync-data', (req: Request, res: Response) => {
     cleanData.savedChats = payload.savedChats.slice(0, 30);
   }
 
-  updateUserData(user.id, cleanData);
-  const updatedUser = getUserByToken(token);
+  updateUserData(auth.user.id, cleanData);
+  const updatedUser = getUserByToken(auth.token);
 
   return res.json({ success: true, user: updatedUser });
 });
 
 app.post('/api/auth/logout', (req: Request, res: Response) => {
-  const authHeader = req.headers.authorization;
-  const bodyToken = req.body?.token;
-  const token = authHeader?.startsWith('Bearer ') ? authHeader.split(' ')[1] : bodyToken;
-  if (token) {
-    revokeSession(token);
+  const { token, viaCookie } = extractAuthSession(req);
+  if (viaCookie && !verifyMutationOrigin(req)) {
+    return res.status(403).json({ success: false, error: 'Cross-site request validation failed.' });
   }
+  const bodyToken = typeof req.body?.token === 'string' ? req.body.token : null;
+  const activeToken = token || bodyToken;
+  if (activeToken) {
+    revokeSession(activeToken);
+  }
+  clearSessionCookie(req, res);
   return res.json({ success: true, message: 'Logged out successfully' });
 });
 
@@ -364,30 +546,27 @@ async function handleChatStreamRequest(req: Request, res: Response) {
     });
   }
 
-  const {
-    message,
-    history = [],
-    attachments = [],
-    model,
-    mode = 'general',
-    freeOnly = false,
-    confirmPaidModel = false,
-    thinkingLevel = 'medium',
-    webSearchEnabled = true,
-    systemInstruction,
-    replyLanguage = 'auto',
-    language,
-  } = req.body || {};
-
-  if (message !== undefined && typeof message !== 'string') {
-    return res.status(400).json({ error: 'Invalid message format.' });
-  }
-
-  if (typeof message === 'string' && message.length > MAX_MESSAGE_CHARS) {
+  const parsedChat = chatRequestSchema.safeParse(req.body || {});
+  if (!parsedChat.success) {
     return res.status(400).json({
-      error: `Message is too long (${message.length.toLocaleString()} characters). Maximum allowed is ${MAX_MESSAGE_CHARS.toLocaleString()} characters.`,
+      error: parsedChat.error.issues[0]?.message || 'Invalid chat request payload.',
     });
   }
+
+  const {
+    message,
+    history,
+    attachments,
+    model,
+    mode,
+    freeOnly,
+    confirmPaidModel,
+    thinkingLevel,
+    webSearchEnabled,
+    systemInstruction,
+    replyLanguage,
+    language,
+  } = parsedChat.data;
 
   if ((!message || !message.trim()) && (!Array.isArray(attachments) || attachments.length === 0)) {
     return res.status(400).json({ error: 'Message or attachment is required.' });
@@ -577,9 +756,19 @@ async function handleChatStreamRequest(req: Request, res: Response) {
 app.post('/api/chat/stream', handleChatStreamRequest);
 app.post('/api/chat', handleChatStreamRequest);
 
+// Generic error handler — never expose internal stack traces to clients
+app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
+  console.error('[SERVER ERROR]', err?.message || err);
+  if (res.headersSent) return;
+  const status = typeof err?.status === 'number' && err.status >= 400 && err.status < 600 ? err.status : 500;
+  res.status(status).json({
+    error: status === 413 ? 'Uploaded payload exceeds the maximum allowed size.' : 'Unable to process request right now.',
+  });
+});
+
 // Server Startup with Vite integration
 async function startServer() {
-  const isProd = process.env.NODE_ENV === 'production';
+  const isProd = config.isProd;
 
   if (!isProd) {
     const { createServer: createViteServer } = await import('vite');
@@ -607,7 +796,7 @@ async function startServer() {
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`Camellia AI server running on http://localhost:${PORT}`);
-    if (process.env.OPENROUTER_API_KEY || process.env.ANTHROPIC_API_KEY) {
+    if (config.openRouterApiKey || config.anthropicApiKey) {
       setTimeout(() => {
         refreshCatalogueFromProviders().catch((err) => {
           console.warn('[MODEL REGISTRY] Startup refresh warning:', err?.message || err);

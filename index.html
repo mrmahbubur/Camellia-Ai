@@ -75,37 +75,76 @@
           if (!root || isAppMounted()) return;
 
           var isFileProtocol = window.location.protocol === 'file:';
-          var subtitle = isFileProtocol
-            ? 'Opening <code>index.html</code> directly via <code>file://</code> is blocked by browser ES module security.'
-            : 'The browser loaded uncompiled <code>index.html</code> from the repository root instead of the built Vite bundle in <code>dist/</code>.';
+          while (root.firstChild) {
+            root.removeChild(root.firstChild);
+          }
 
-          var detail = reason
-            ? '<p style="margin:0 0 14px;padding:10px 12px;border-radius:10px;background:#161b26;border:1px solid #272e3f;font-size:12px;color:#fda4af;">' + reason + '</p>'
-            : '';
+          var wrapper = document.createElement('div');
+          wrapper.style.cssText = 'min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;background:#0b0e14;color:#f1f5f9;font-family:Inter,system-ui,-apple-system,sans-serif;';
 
-          root.innerHTML = [
-            '<div style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;background:#0b0e14;color:#f1f5f9;font-family:Inter,system-ui,-apple-system,sans-serif;">',
-              '<div style="max-width:520px;width:100%;border:1px solid rgba(255,255,255,0.12);background:#121722;border-radius:16px;padding:28px;line-height:1.6;box-shadow:0 20px 50px rgba(0,0,0,0.45);">',
-                '<div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;">',
-                  '<span style="display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:10px;background:rgba(225,29,72,0.18);border:1px solid rgba(251,113,133,0.4);color:#fda4af;font-weight:700;font-size:15px;">C</span>',
-                  '<h1 style="margin:0;font-size:18px;font-weight:700;letter-spacing:-0.01em;">Camellia AI needs a Vite build</h1>',
-                '</div>',
-                '<p style="margin:0 0 14px;font-size:14px;color:#94a3b8;">' + subtitle + '</p>',
-                detail,
-                '<div style="font-size:13px;color:#cbd5e1;background:#0b0e14;border:1px solid rgba(255,255,255,0.08);border-radius:12px;padding:14px 16px;margin-bottom:18px;">',
-                  '<div style="font-weight:600;color:#f4f4f5;margin-bottom:8px;">How to launch properly:</div>',
-                  '<ol style="margin:0;padding-left:18px;display:grid;gap:6px;">',
-                    '<li>For <strong>GitHub Pages</strong>, ensure <code style="color:#fda4af;">.github/workflows/deploy-pages.yml</code> runs.</li>',
-                    '<li>For <strong>local or static hosting</strong>, run <code style="color:#fda4af;">npm run build</code> and serve <code style="color:#fda4af;">dist/</code> (or run <code style="color:#fda4af;">npm run dev</code>).</li>',
-                  '</ol>',
-                '</div>',
-                '<div style="display:flex;flex-wrap:wrap;gap:10px;">',
-                  '<button type="button" onclick="window.location.reload()" style="padding:9px 16px;border-radius:10px;border:none;background:#e11d48;color:#fff;font-weight:600;font-size:13px;cursor:pointer;">Reload Page</button>',
-                  '<a href="./dist/" style="padding:9px 16px;border-radius:10px;border:1px solid #2e3646;background:#1c222e;color:#e4e4e7;font-weight:500;font-size:13px;text-decoration:none;">Open ./dist/ Build</a>',
-                '</div>',
-              '</div>',
-            '</div>'
-          ].join('');
+          var card = document.createElement('div');
+          card.style.cssText = 'max-width:520px;width:100%;border:1px solid rgba(255,255,255,0.12);background:#121722;border-radius:16px;padding:28px;line-height:1.6;box-shadow:0 20px 50px rgba(0,0,0,0.45);';
+
+          var header = document.createElement('div');
+          header.style.cssText = 'display:flex;align-items:center;gap:10px;margin-bottom:12px;';
+          var badge = document.createElement('span');
+          badge.style.cssText = 'display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:10px;background:rgba(225,29,72,0.18);border:1px solid rgba(251,113,133,0.4);color:#fda4af;font-weight:700;font-size:15px;';
+          badge.textContent = 'C';
+          var title = document.createElement('h1');
+          title.style.cssText = 'margin:0;font-size:18px;font-weight:700;letter-spacing:-0.01em;';
+          title.textContent = 'Camellia AI needs a Vite build';
+          header.appendChild(badge);
+          header.appendChild(title);
+          card.appendChild(header);
+
+          var intro = document.createElement('p');
+          intro.style.cssText = 'margin:0 0 14px;font-size:14px;color:#94a3b8;';
+          intro.textContent = isFileProtocol
+            ? 'Opening index.html directly via file:// is blocked by browser ES module security.'
+            : 'The browser loaded uncompiled index.html from the repository root instead of the built Vite bundle in dist/.';
+          card.appendChild(intro);
+
+          if (reason) {
+            var reasonBox = document.createElement('p');
+            reasonBox.style.cssText = 'margin:0 0 14px;padding:10px 12px;border-radius:10px;background:#161b26;border:1px solid #272e3f;font-size:12px;color:#fda4af;';
+            reasonBox.textContent = String(reason);
+            card.appendChild(reasonBox);
+          }
+
+          var guide = document.createElement('div');
+          guide.style.cssText = 'font-size:13px;color:#cbd5e1;background:#0b0e14;border:1px solid rgba(255,255,255,0.08);border-radius:12px;padding:14px 16px;margin-bottom:18px;';
+          var guideHeading = document.createElement('div');
+          guideHeading.style.cssText = 'font-weight:600;color:#f4f4f5;margin-bottom:8px;';
+          guideHeading.textContent = 'How to launch properly:';
+          var guideList = document.createElement('ol');
+          guideList.style.cssText = 'margin:0;padding-left:18px;display:grid;gap:6px;';
+          var item1 = document.createElement('li');
+          item1.textContent = 'For GitHub Pages, ensure .github/workflows/deploy-pages.yml runs.';
+          var item2 = document.createElement('li');
+          item2.textContent = 'For local or static hosting, run npm run build and serve dist/ (or run npm run dev).';
+          guideList.appendChild(item1);
+          guideList.appendChild(item2);
+          guide.appendChild(guideHeading);
+          guide.appendChild(guideList);
+          card.appendChild(guide);
+
+          var actions = document.createElement('div');
+          actions.style.cssText = 'display:flex;flex-wrap:wrap;gap:10px;';
+          var reloadBtn = document.createElement('button');
+          reloadBtn.type = 'button';
+          reloadBtn.style.cssText = 'padding:9px 16px;border-radius:10px;border:none;background:#e11d48;color:#fff;font-weight:600;font-size:13px;cursor:pointer;';
+          reloadBtn.textContent = 'Reload Page';
+          reloadBtn.onclick = function () { window.location.reload(); };
+          var distLink = document.createElement('a');
+          distLink.href = './dist/';
+          distLink.style.cssText = 'padding:9px 16px;border-radius:10px;border:1px solid #2e3646;background:#1c222e;color:#e4e4e7;font-weight:500;font-size:13px;text-decoration:none;';
+          distLink.textContent = 'Open ./dist/ Build';
+          actions.appendChild(reloadBtn);
+          actions.appendChild(distLink);
+          card.appendChild(actions);
+
+          wrapper.appendChild(card);
+          root.appendChild(wrapper);
         }
 
         function handleUnmountedApp(reason) {

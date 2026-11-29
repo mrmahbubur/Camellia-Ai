@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { getServerConfig } from './config.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -157,13 +158,14 @@ function getDefaultCatalogue(): ModelCatalogueStore {
 }
 
 export function isProviderConfigured(provider: ModelProvider): boolean {
+  const cfg = getServerConfig();
   switch (provider) {
     case 'gemini':
-      return Boolean(process.env.GEMINI_API_KEY);
+      return Boolean(cfg.geminiApiKey);
     case 'anthropic':
-      return Boolean(process.env.ANTHROPIC_API_KEY);
+      return Boolean(cfg.anthropicApiKey);
     case 'openrouter':
-      return Boolean(process.env.OPENROUTER_API_KEY);
+      return Boolean(cfg.openRouterApiKey);
     default:
       return false;
   }
@@ -425,12 +427,14 @@ export async function refreshCatalogueFromProviders(): Promise<{
   const notes: string[] = [];
   const now = new Date().toISOString();
 
+  const cfg = getServerConfig();
+
   // 1. Anthropic List Models API (when ANTHROPIC_API_KEY is configured)
-  if (process.env.ANTHROPIC_API_KEY) {
+  if (cfg.anthropicApiKey) {
     try {
       const resp = await fetch('https://api.anthropic.com/v1/models', {
         headers: {
-          'x-api-key': process.env.ANTHROPIC_API_KEY,
+          'x-api-key': cfg.anthropicApiKey,
           'anthropic-version': '2023-06-01',
         },
       });
@@ -465,11 +469,11 @@ export async function refreshCatalogueFromProviders(): Promise<{
   }
 
   // 2. OpenRouter Models API
-  if (process.env.OPENROUTER_API_KEY) {
+  if (cfg.openRouterApiKey) {
     try {
       const resp = await fetch('https://openrouter.ai/api/v1/models', {
         headers: {
-          Authorization: `Bearer ${process.env.OPENROUTER_API_KEY}`,
+          Authorization: `Bearer ${cfg.openRouterApiKey}`,
         },
       });
       if (resp.ok) {
@@ -567,7 +571,8 @@ let refreshTimer: ReturnType<typeof setInterval> | null = null;
 
 export function startScheduledCatalogueRefresh(intervalMs = 6 * 60 * 60 * 1000): void {
   if (refreshTimer) return;
-  if (!process.env.ANTHROPIC_API_KEY && !process.env.OPENROUTER_API_KEY) {
+  const cfg = getServerConfig();
+  if (!cfg.anthropicApiKey && !cfg.openRouterApiKey) {
     return;
   }
   refreshTimer = setInterval(() => {

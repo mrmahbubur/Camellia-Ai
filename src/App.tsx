@@ -6,6 +6,7 @@ import { AuthModal, AuthUser } from './components/AuthModal';
 import { AdminModelsModal } from './components/AdminModelsModal';
 import { PaidModelConfirmModal } from './components/PaidModelConfirmModal';
 import { SponsorsModal } from './components/SponsorsModal';
+import { LegalModal, LegalTab } from './components/LegalModal';
 import {
   ChatMessage,
   ChatSession,
@@ -25,8 +26,6 @@ import { getApiUrl, isJsonResponse, getApiBaseUrl, verifySameOriginBackend } fro
 const SESSIONS_STORAGE_KEY = 'camellia_chat_sessions';
 const ACTIVE_SESSION_STORAGE_KEY = 'camellia_active_session_id';
 const SETTINGS_STORAGE_KEY = 'camellia_user_settings';
-const AUTH_USER_KEY = 'camellia_auth_user';
-const AUTH_TOKEN_KEY = 'camellia_auth_token';
 
 function generateUniqueId(prefix: string): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -180,14 +179,10 @@ export function App() {
     }
   }, [settings.theme]);
 
-  const [currentUser, setCurrentUser] = useState<AuthUser | null>(() => {
-    try {
-      const saved = localStorage.getItem(AUTH_USER_KEY);
-      return saved ? JSON.parse(saved) : null;
-    } catch {
-      return null;
-    }
-  });
+  const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
+  const [authToken, setAuthToken] = useState<string | null>(null);
+  const authTokenRef = useRef<string | null>(null);
+  authTokenRef.current = authToken;
 
   const [sessions, setSessions] = useState<ChatSession[]>(() => {
     try {
@@ -233,6 +228,10 @@ export function App() {
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [isAdminModelsOpen, setIsAdminModelsOpen] = useState(false);
   const [isSponsorsOpen, setIsSponsorsOpen] = useState(false);
+  const [legalModalState, setLegalModalState] = useState<{ open: boolean; tab: LegalTab }>({
+    open: false,
+    tab: 'privacy',
+  });
   const [catalogModels, setCatalogModels] = useState<ModelCatalogItem[]>([]);
   const [catalogDefaultModelId, setCatalogDefaultModelId] = useState<string>('gemini-4-hydrogen');
   const [enforceFreeModelsOnly, setEnforceFreeModelsOnly] = useState(false);
@@ -321,38 +320,26 @@ export function App() {
 
   const handleSessionExpired = useCallback(() => {
     setCurrentUser(null);
-    try {
-      localStorage.removeItem(AUTH_USER_KEY);
-      localStorage.removeItem(AUTH_TOKEN_KEY);
-    } catch {
-      // ignore storage errors
-    }
+    setAuthToken(null);
+    authTokenRef.current = null;
   }, []);
 
   const handleUserUpdated = useCallback((user: AuthUser) => {
     setCurrentUser(user);
-    try {
-      localStorage.setItem(AUTH_USER_KEY, JSON.stringify(user));
-    } catch {
-      // ignore storage errors
-    }
   }, []);
 
   useEffect(() => {
-    let token: string | null = null;
+    // Clean up any legacy client-side auth storage entries and restore session via HttpOnly cookie if active
     try {
-      token = localStorage.getItem(AUTH_TOKEN_KEY);
+      localStorage.removeItem('camellia_auth_token');
+      localStorage.removeItem('camellia_auth_user');
     } catch {
-      return;
-    }
-    if (!token) {
-      if (currentUser) handleSessionExpired();
-      return;
+      // ignore storage errors
     }
 
     let cancelled = false;
     fetch(getApiUrl('/api/auth/me'), {
-      headers: { Authorization: `Bearer ${token}` }
+      credentials: 'include',
     })
       .then(async (res) => {
         if (cancelled) return;
@@ -368,7 +355,7 @@ export function App() {
         }
       })
       .catch(() => {
-        // Keep cached session offline until next network request
+        // Offline or backend unavailable; ignore cleanly
       });
 
     return () => {
@@ -478,6 +465,7 @@ export function App() {
         setIsAuthModalOpen(false);
         setIsAdminModelsOpen(false);
         setIsSponsorsOpen(false);
+        setLegalModalState((prev) => ({ ...prev, open: false }));
         setPendingPaidRequest(null);
       }
     };
@@ -543,18 +531,20 @@ export function App() {
   };
 
   const syncChatsToServer = async (overrideSessions?: ChatSession[]): Promise<boolean> => {
-    const token = localStorage.getItem(AUTH_TOKEN_KEY);
-    if (!token) return false;
-
+    const token = authTokenRef.current;
     const listToSync = overrideSessions || sessionsRef.current;
 
     try {
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'CamelliaAI',
+      };
+      if (token) headers.Authorization = `Bearer ${token}`;
+
       const res = await fetch(getApiUrl('/api/auth/sync-data'), {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`
-        },
+        headers,
+        credentials: 'include',
         body: JSON.stringify({
           savedChats: listToSync.slice(0, 30).map((s) => ({
             id: s.id,
@@ -985,25 +975,28 @@ export function App() {
 
   const handleAuthSuccess = (user: AuthUser, token: string) => {
     setCurrentUser(user);
-    localStorage.setItem(AUTH_USER_KEY, JSON.stringify(user));
-    localStorage.setItem(AUTH_TOKEN_KEY, token);
+    setAuthToken(token);
+    authTokenRef.current = token;
   };
 
   const handleLogout = () => {
-    const token = localStorage.getItem(AUTH_TOKEN_KEY);
-    if (token) {
-      fetch(getApiUrl('/api/auth/logout'), {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`
-        },
-        body: JSON.stringify({ token })
-      }).catch(() => {});
-    }
+    const token = authTokenRef.current;
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      'X-Requested-With': 'CamelliaAI',
+    };
+    if (token) headers.Authorization = `Bearer ${token}`;
+
+    fetch(getApiUrl('/api/auth/logout'), {
+      method: 'POST',
+      headers,
+      credentials: 'include',
+      body: JSON.stringify(token ? { token } : {})
+    }).catch(() => {});
+
     setCurrentUser(null);
-    localStorage.removeItem(AUTH_USER_KEY);
-    localStorage.removeItem(AUTH_TOKEN_KEY);
+    setAuthToken(null);
+    authTokenRef.current = null;
   };
 
   return (
@@ -1032,6 +1025,7 @@ export function App() {
         is3DView={Boolean(settings.threeDView)}
         onToggle3DView={handleToggle3DView}
         onOpenSponsors={() => setIsSponsorsOpen(true)}
+        onOpenLegal={(tab = 'privacy') => setLegalModalState({ open: true, tab })}
         searchInputRef={searchInputRef}
       />
 
@@ -1100,6 +1094,7 @@ export function App() {
         isOpen={isAuthModalOpen}
         onClose={() => setIsAuthModalOpen(false)}
         currentUser={currentUser}
+        authToken={authToken}
         onAuthSuccess={handleAuthSuccess}
         onUserUpdated={handleUserUpdated}
         onSessionExpired={handleSessionExpired}
@@ -1116,12 +1111,20 @@ export function App() {
         isOpen={isAdminModelsOpen}
         onClose={() => setIsAdminModelsOpen(false)}
         onCatalogueUpdated={fetchModelCatalogue}
+        authToken={authToken}
         is3DView={Boolean(settings.threeDView)}
       />
 
       <SponsorsModal
         isOpen={isSponsorsOpen}
         onClose={() => setIsSponsorsOpen(false)}
+        is3DView={Boolean(settings.threeDView)}
+      />
+
+      <LegalModal
+        isOpen={legalModalState.open}
+        initialTab={legalModalState.tab}
+        onClose={() => setLegalModalState((prev) => ({ ...prev, open: false }))}
         is3DView={Boolean(settings.threeDView)}
       />
 

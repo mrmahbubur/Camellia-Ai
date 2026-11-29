@@ -42,6 +42,7 @@ interface SidebarProps {
   is3DView: boolean;
   onToggle3DView: () => void;
   onOpenSponsors: () => void;
+  onOpenLegal?: (tab: 'privacy' | 'terms' | 'contact') => void;
   searchInputRef?: React.RefObject<HTMLInputElement | null>;
 }
 
@@ -64,6 +65,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   is3DView,
   onToggle3DView,
   onOpenSponsors,
+  onOpenLegal,
   searchInputRef
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
@@ -458,7 +460,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
 
         {/* Bottom Profile & Settings Bar */}
-        <div className="p-3 border-t border-[var(--border)]">
+        <div className="p-3 border-t border-[var(--border)] space-y-2">
           <div className="flex items-center justify-between gap-1">
             <button
               type="button"
@@ -494,6 +496,34 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <Settings className="w-4 h-4" />
             </button>
           </div>
+
+          {onOpenLegal && (
+            <div className="flex items-center justify-center gap-2 text-[11px] text-[var(--muted)] pt-0.5">
+              <button
+                type="button"
+                onClick={() => onOpenLegal('privacy')}
+                className="hover:text-[var(--text)] transition-colors cursor-pointer"
+              >
+                Privacy
+              </button>
+              <span aria-hidden="true">·</span>
+              <button
+                type="button"
+                onClick={() => onOpenLegal('terms')}
+                className="hover:text-[var(--text)] transition-colors cursor-pointer"
+              >
+                Terms
+              </button>
+              <span aria-hidden="true">·</span>
+              <button
+                type="button"
+                onClick={() => onOpenLegal('contact')}
+                className="hover:text-[var(--text)] transition-colors cursor-pointer"
+              >
+                Contact
+              </button>
+            </div>
+          )}
         </div>
       </aside>
     </>

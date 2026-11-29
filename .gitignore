@@ -1,11 +1,13 @@
 node_modules/
 dist/
+dev-dist/
 .env
 .env.*
 !.env.example
 camellia-ai/.env
 camellia-ai/__pycache__/
 *.log
+exports/
 server/data/users.json
 server/data/sessions.json
 .DS_Store

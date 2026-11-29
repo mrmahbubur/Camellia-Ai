@@ -19,3 +19,5 @@ services:
         sync: false
       - key: ADMIN_EMAIL
         sync: false
+      - key: ADMIN_CLAIM_PASSCODE
+        sync: false

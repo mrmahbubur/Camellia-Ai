@@ -5,8 +5,8 @@
   "maxOutputTokens": 16384,
   "dailySpendCapUsd": 5,
   "estimatedSpendTodayUsd": 0,
-  "spendDate": "2026-11-28",
-  "lastRefreshedAt": "2026-11-28T05:59:16.305Z",
+  "spendDate": "2026-11-29",
+  "lastRefreshedAt": "2026-11-29T14:53:07.720Z",
   "models": [
     {
       "id": "gemini-4-hydrogen",
@@ -921,6 +921,346 @@
         "multimodal": false
       },
       "discoveredAt": "2026-11-28T05:59:16.305Z"
+    },
+    {
+      "id": "qwen/qwen3.7-plus:batch",
+      "provider": "openrouter",
+      "name": "Qwen: Qwen3.7 Plus (batch)",
+      "tag": "OpenRouter · Paid",
+      "description": "Discovered from OpenRouter catalogue (awaiting admin review).",
+      "pricingTier": "paid",
+      "pricingNote": "Paid OpenRouter usage",
+      "status": "needs_review",
+      "capabilities": {
+        "streaming": true,
+        "searchGrounding": false,
+        "thinking": false,
+        "multimodal": false
+      },
+      "discoveredAt": "2026-11-28T06:03:40.636Z"
+    },
+    {
+      "id": "qwen/qwen3.7-max",
+      "provider": "openrouter",
+      "name": "Qwen: Qwen3.7 Max",
+      "tag": "OpenRouter · Paid",
+      "description": "Discovered from OpenRouter catalogue (awaiting admin review).",
+      "pricingTier": "paid",
+      "pricingNote": "Paid OpenRouter usage",
+      "status": "needs_review",
+      "capabilities": {
+        "streaming": true,
+        "searchGrounding": false,
+        "thinking": false,
+        "multimodal": false
+      },
+      "discoveredAt": "2026-11-28T06:03:40.636Z"
+    },
+    {
+      "id": "mistralai/mistral-medium-3-5",
+      "provider": "openrouter",
+      "name": "Mistral: Mistral Medium 3.5",
+      "tag": "OpenRouter · Paid",
+      "description": "Discovered from OpenRouter catalogue (awaiting admin review).",
+      "pricingTier": "paid",
+      "pricingNote": "Paid OpenRouter usage",
+      "status": "needs_review",
+      "capabilities": {
+        "streaming": true,
+        "searchGrounding": false,
+        "thinking": false,
+        "multimodal": false
+      },
+      "discoveredAt": "2026-11-28T06:03:40.636Z"
+    },
+    {
+      "id": "mistralai/mistral-medium-3-5:batch",
+      "provider": "openrouter",
+      "name": "Mistral: Mistral Medium 3.5 (batch)",
+      "tag": "OpenRouter · Paid",
+      "description": "Discovered from OpenRouter catalogue (awaiting admin review).",
+      "pricingTier": "paid",
+      "pricingNote": "Paid OpenRouter usage",
+      "status": "needs_review",
+      "capabilities": {
+        "streaming": true,
+        "searchGrounding": false,
+        "thinking": false,
+        "multimodal": false
+      },
+      "discoveredAt": "2026-11-28T06:03:40.636Z"
+    },
+    {
+      "id": "qwen/qwen3.5-plus-20260420",
+      "provider": "openrouter",
+      "name": "Qwen: Qwen3.5 Plus 2026-04-20",
+      "tag": "OpenRouter · Paid",
+      "description": "Discovered from OpenRouter catalogue (awaiting admin review).",
+      "pricingTier": "paid",
+      "pricingNote": "Paid OpenRouter usage",
+      "status": "needs_review",
+      "capabilities": {
+        "streaming": true,
+        "searchGrounding": false,
+        "thinking": false,
+        "multimodal": false
+      },
+      "discoveredAt": "2026-11-28T06:04:19.778Z"
+    },
+    {
+      "id": "qwen/qwen3.6-flash",
+      "provider": "openrouter",
+      "name": "Qwen: Qwen3.6 Flash",
+      "tag": "OpenRouter · Paid",
+      "description": "Discovered from OpenRouter catalogue (awaiting admin review).",
+      "pricingTier": "paid",
+      "pricingNote": "Paid OpenRouter usage",
+      "status": "needs_review",
+      "capabilities": {
+        "streaming": true,
+        "searchGrounding": false,
+        "thinking": false,
+        "multimodal": false
+      },
+      "discoveredAt": "2026-11-28T06:04:19.778Z"
+    },
+    {
+      "id": "qwen/qwen3.6-35b-a3b",
+      "provider": "openrouter",
+      "name": "Qwen: Qwen3.6 35B A3B",
+      "tag": "OpenRouter · Paid",
+      "description": "Discovered from OpenRouter catalogue (awaiting admin review).",
+      "pricingTier": "paid",
+      "pricingNote": "Paid OpenRouter usage",
+      "status": "needs_review",
+      "capabilities": {
+        "streaming": true,
+        "searchGrounding": false,
+        "thinking": false,
+        "multimodal": false
+      },
+      "discoveredAt": "2026-11-28T06:04:19.778Z"
+    },
+    {
+      "id": "qwen/qwen3.6-27b",
+      "provider": "openrouter",
+      "name": "Qwen: Qwen3.6 27B",
+      "tag": "OpenRouter · Paid",
+      "description": "Discovered from OpenRouter catalogue (awaiting admin review).",
+      "pricingTier": "paid",
+      "pricingNote": "Paid OpenRouter usage",
+      "status": "needs_review",
+      "capabilities": {
+        "streaming": true,
+        "searchGrounding": false,
+        "thinking": false,
+        "multimodal": false
+      },
+      "discoveredAt": "2026-11-28T06:04:19.778Z"
+    },
+    {
+      "id": "deepseek/deepseek-v4-pro",
+      "provider": "openrouter",
+      "name": "DeepSeek: DeepSeek V4 Pro 0423",
+      "tag": "OpenRouter · Paid",
+      "description": "Discovered from OpenRouter catalogue (awaiting admin review).",
+      "pricingTier": "paid",
+      "pricingNote": "Paid OpenRouter usage",
+      "status": "needs_review",
+      "capabilities": {
+        "streaming": true,
+        "searchGrounding": false,
+        "thinking": false,
+        "multimodal": false
+      },
+      "discoveredAt": "2026-11-29T14:45:52.376Z"
+    },
+    {
+      "id": "deepseek/deepseek-v4-flash",
+      "provider": "openrouter",
+      "name": "DeepSeek: DeepSeek V4 Flash 0423",
+      "tag": "OpenRouter · Paid",
+      "description": "Discovered from OpenRouter catalogue (awaiting admin review).",
+      "pricingTier": "paid",
+      "pricingNote": "Paid OpenRouter usage",
+      "status": "needs_review",
+      "capabilities": {
+        "streaming": true,
+        "searchGrounding": false,
+        "thinking": false,
+        "multimodal": false
+      },
+      "discoveredAt": "2026-11-29T14:45:52.376Z"
+    },
+    {
+      "id": "qwen/qwen3.6-plus",
+      "provider": "openrouter",
+      "name": "Qwen: Qwen3.6 Plus",
+      "tag": "OpenRouter · Paid",
+      "description": "Discovered from OpenRouter catalogue (awaiting admin review).",
+      "pricingTier": "paid",
+      "pricingNote": "Paid OpenRouter usage",
+      "status": "needs_review",
+      "capabilities": {
+        "streaming": true,
+        "searchGrounding": false,
+        "thinking": false,
+        "multimodal": false
+      },
+      "discoveredAt": "2026-11-29T14:45:52.376Z"
+    },
+    {
+      "id": "mistralai/mistral-small-2603",
+      "provider": "openrouter",
+      "name": "Mistral: Mistral Small 4",
+      "tag": "OpenRouter · Paid",
+      "description": "Discovered from OpenRouter catalogue (awaiting admin review).",
+      "pricingTier": "paid",
+      "pricingNote": "Paid OpenRouter usage",
+      "status": "needs_review",
+      "capabilities": {
+        "streaming": true,
+        "searchGrounding": false,
+        "thinking": false,
+        "multimodal": false
+      },
+      "discoveredAt": "2026-11-29T14:45:52.376Z"
+    },
+    {
+      "id": "mistralai/mistral-small-2603:batch",
+      "provider": "openrouter",
+      "name": "Mistral: Mistral Small 4 (batch)",
+      "tag": "OpenRouter · Paid",
+      "description": "Discovered from OpenRouter catalogue (awaiting admin review).",
+      "pricingTier": "paid",
+      "pricingNote": "Paid OpenRouter usage",
+      "status": "needs_review",
+      "capabilities": {
+        "streaming": true,
+        "searchGrounding": false,
+        "thinking": false,
+        "multimodal": false
+      },
+      "discoveredAt": "2026-11-29T14:51:59.277Z"
+    },
+    {
+      "id": "qwen/qwen3.5-9b",
+      "provider": "openrouter",
+      "name": "Qwen: Qwen3.5-9B",
+      "tag": "OpenRouter · Paid",
+      "description": "Discovered from OpenRouter catalogue (awaiting admin review).",
+      "pricingTier": "paid",
+      "pricingNote": "Paid OpenRouter usage",
+      "status": "needs_review",
+      "capabilities": {
+        "streaming": true,
+        "searchGrounding": false,
+        "thinking": false,
+        "multimodal": false
+      },
+      "discoveredAt": "2026-11-29T14:51:59.277Z"
+    },
+    {
+      "id": "qwen/qwen3.5-35b-a3b",
+      "provider": "openrouter",
+      "name": "Qwen: Qwen3.5-35B-A3B",
+      "tag": "OpenRouter · Paid",
+      "description": "Discovered from OpenRouter catalogue (awaiting admin review).",
+      "pricingTier": "paid",
+      "pricingNote": "Paid OpenRouter usage",
+      "status": "needs_review",
+      "capabilities": {
+        "streaming": true,
+        "searchGrounding": false,
+        "thinking": false,
+        "multimodal": false
+      },
+      "discoveredAt": "2026-11-29T14:51:59.277Z"
+    },
+    {
+      "id": "qwen/qwen3.5-27b",
+      "provider": "openrouter",
+      "name": "Qwen: Qwen3.5-27B",
+      "tag": "OpenRouter · Paid",
+      "description": "Discovered from OpenRouter catalogue (awaiting admin review).",
+      "pricingTier": "paid",
+      "pricingNote": "Paid OpenRouter usage",
+      "status": "needs_review",
+      "capabilities": {
+        "streaming": true,
+        "searchGrounding": false,
+        "thinking": false,
+        "multimodal": false
+      },
+      "discoveredAt": "2026-11-29T14:51:59.277Z"
+    },
+    {
+      "id": "qwen/qwen3.5-122b-a10b",
+      "provider": "openrouter",
+      "name": "Qwen: Qwen3.5-122B-A10B",
+      "tag": "OpenRouter · Paid",
+      "description": "Discovered from OpenRouter catalogue (awaiting admin review).",
+      "pricingTier": "paid",
+      "pricingNote": "Paid OpenRouter usage",
+      "status": "needs_review",
+      "capabilities": {
+        "streaming": true,
+        "searchGrounding": false,
+        "thinking": false,
+        "multimodal": false
+      },
+      "discoveredAt": "2026-11-29T14:53:07.720Z"
+    },
+    {
+      "id": "qwen/qwen3.5-flash-02-23",
+      "provider": "openrouter",
+      "name": "Qwen: Qwen3.5-Flash",
+      "tag": "OpenRouter · Paid",
+      "description": "Discovered from OpenRouter catalogue (awaiting admin review).",
+      "pricingTier": "paid",
+      "pricingNote": "Paid OpenRouter usage",
+      "status": "needs_review",
+      "capabilities": {
+        "streaming": true,
+        "searchGrounding": false,
+        "thinking": false,
+        "multimodal": false
+      },
+      "discoveredAt": "2026-11-29T14:53:07.720Z"
+    },
+    {
+      "id": "qwen/qwen3.5-plus-02-15",
+      "provider": "openrouter",
+      "name": "Qwen: Qwen3.5 Plus 2026-02-15",
+      "tag": "OpenRouter · Paid",
+      "description": "Discovered from OpenRouter catalogue (awaiting admin review).",
+      "pricingTier": "paid",
+      "pricingNote": "Paid OpenRouter usage",
+      "status": "needs_review",
+      "capabilities": {
+        "streaming": true,
+        "searchGrounding": false,
+        "thinking": false,
+        "multimodal": false
+      },
+      "discoveredAt": "2026-11-29T14:53:07.720Z"
+    },
+    {
+      "id": "qwen/qwen3.5-397b-a17b",
+      "provider": "openrouter",
+      "name": "Qwen: Qwen3.5 397B A17B",
+      "tag": "OpenRouter · Paid",
+      "description": "Discovered from OpenRouter catalogue (awaiting admin review).",
+      "pricingTier": "paid",
+      "pricingNote": "Paid OpenRouter usage",
+      "status": "needs_review",
+      "capabilities": {
+        "streaming": true,
+        "searchGrounding": false,
+        "thinking": false,
+        "multimodal": false
+      },
+      "discoveredAt": "2026-11-29T14:53:07.720Z"
     }
   ]
 }
