@@ -10,10 +10,13 @@ import {
   signupSchema,
   loginSchema,
   claimAdminSchema,
+  logoutSchema,
+  modelsQuerySchema,
   syncDataSchema,
   adminUpdateModelSchema,
   adminUpdateSettingsSchema,
 } from './server/validation.js';
+import type { ZodType } from 'zod';
 import {
   registerUser,
   authenticateUser,
@@ -23,7 +26,8 @@ import {
   getAdminBootstrapStatus,
   claimAdminRole,
   checkRateLimit,
-  resetRateLimit
+  resetRateLimit,
+  UserRecord,
 } from './server/authStore.js';
 import {
   loadCatalogue,
@@ -238,33 +242,54 @@ function extractAuthSession(req: Request): { token: string | null; viaCookie: bo
   return { token: null, viaCookie: false };
 }
 
-function requireAuthenticatedUser(req: Request, res: Response) {
+type PublicUser = Omit<UserRecord, 'passwordHash' | 'salt'>;
+
+interface AuthenticatedRequest extends Request {
+  auth?: {
+    user: PublicUser;
+    token: string;
+  };
+  validatedBody?: unknown;
+}
+
+function requireAuthMiddleware(req: AuthenticatedRequest, res: Response, next: NextFunction) {
   const { token, viaCookie } = extractAuthSession(req);
   if (!token) {
-    res.status(401).json({ success: false, error: 'Authentication required.' });
-    return null;
+    return res.status(401).json({ success: false, error: 'Authentication required.' });
   }
   if (viaCookie && !verifyMutationOrigin(req)) {
-    res.status(403).json({ success: false, error: 'Cross-site request validation failed.' });
-    return null;
+    return res.status(403).json({ success: false, error: 'Cross-site request validation failed.' });
   }
   const user = getUserByToken(token);
   if (!user) {
-    res.status(401).json({ success: false, error: 'Invalid or expired session.' });
-    return null;
+    return res.status(401).json({ success: false, error: 'Invalid or expired session.' });
   }
-  return { user, token };
+  req.auth = { user, token };
+  next();
 }
 
-function requireAdminUser(req: Request, res: Response) {
-  const auth = requireAuthenticatedUser(req, res);
-  if (!auth) return null;
-  if (auth.user.role !== 'admin') {
-    auditSecurityEvent('admin_access_denied', { userId: auth.user.id, path: req.path });
-    res.status(403).json({ success: false, error: 'Administrator privileges required.' });
-    return null;
-  }
-  return auth.user;
+function requireAdminMiddleware(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+  requireAuthMiddleware(req, res, () => {
+    if (!req.auth || req.auth.user.role !== 'admin') {
+      auditSecurityEvent('admin_access_denied', { userId: req.auth?.user.id, path: req.path });
+      return res.status(403).json({ success: false, error: 'Administrator privileges required.' });
+    }
+    next();
+  });
+}
+
+function validateBody<T>(schema: ZodType<T>, fallbackMessage = 'Invalid request payload.') {
+  return (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    const parsed = schema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return res.status(400).json({
+        success: false,
+        error: parsed.error.issues[0]?.message || fallbackMessage,
+      });
+    }
+    req.validatedBody = parsed.data;
+    next();
+  };
 }
 
 // Health & Dynamic Model Catalog
@@ -283,14 +308,16 @@ app.get('/api/health', (_req: Request, res: Response) => {
 });
 
 app.get('/api/models', (req: Request, res: Response) => {
-  const freeOnly = req.query.freeOnly === '1' || req.query.freeOnly === 'true';
-  res.json(getPublicModels({ freeOnly }));
+  const parsedQuery = modelsQuerySchema.safeParse(req.query || {});
+  if (!parsedQuery.success) {
+    return res.status(400).json({ success: false, error: 'Invalid model query filter.' });
+  }
+  const freeOnly = parsedQuery.data.freeOnly === '1' || parsedQuery.data.freeOnly === 'true';
+  return res.json(getPublicModels({ freeOnly }));
 });
 
 // Admin-Only Dynamic Model Governance Routes (no GitHub commit required)
-app.get('/api/admin/catalogue', (req: Request, res: Response) => {
-  const admin = requireAdminUser(req, res);
-  if (!admin) return;
+app.get('/api/admin/catalogue', requireAdminMiddleware, (_req: AuthenticatedRequest, res: Response) => {
   res.json({
     success: true,
     catalogue: loadCatalogue(),
@@ -298,10 +325,8 @@ app.get('/api/admin/catalogue', (req: Request, res: Response) => {
   });
 });
 
-app.post('/api/admin/catalogue/refresh', async (req: Request, res: Response) => {
-  const admin = requireAdminUser(req, res);
-  if (!admin) return;
-  auditSecurityEvent('admin_catalogue_refresh', { adminId: admin.id });
+app.post('/api/admin/catalogue/refresh', requireAdminMiddleware, async (req: AuthenticatedRequest, res: Response) => {
+  auditSecurityEvent('admin_catalogue_refresh', { adminId: req.auth!.user.id });
   const result = await refreshCatalogueFromProviders();
   res.json({
     success: true,
@@ -312,53 +337,58 @@ app.post('/api/admin/catalogue/refresh', async (req: Request, res: Response) => 
   });
 });
 
-app.patch('/api/admin/catalogue/models/:id', (req: Request, res: Response) => {
-  const admin = requireAdminUser(req, res);
-  if (!admin) return;
-  const parsed = adminUpdateModelSchema.safeParse(req.body || {});
-  if (!parsed.success) {
-    return res.status(400).json({
-      success: false,
-      error: parsed.error.issues[0]?.message || 'Invalid model update parameters.',
+app.patch(
+  '/api/admin/catalogue/models/:id',
+  requireAdminMiddleware,
+  validateBody(adminUpdateModelSchema, 'Invalid model update parameters.'),
+  (req: AuthenticatedRequest, res: Response) => {
+    const body = req.validatedBody as {
+      status?: 'approved' | 'needs_review' | 'disabled' | 'retired';
+      pricingTier?: 'free' | 'paid' | 'unverified';
+      name?: string;
+      pricingNote?: string;
+    };
+    const rawId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    const modelId = decodeURIComponent(rawId || '');
+    if (!modelId || modelId.length > 200) {
+      return res.status(400).json({ success: false, error: 'Invalid model identifier.' });
+    }
+    const result = updateModelEntry(modelId, body);
+    if (!result.ok) {
+      return res.status(400).json({ success: false, error: result.error });
+    }
+    auditSecurityEvent('admin_model_updated', {
+      adminId: req.auth!.user.id,
+      modelId,
+      status: body.status,
     });
+    return res.json({ success: true, catalogue: result.store });
   }
-  const rawId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
-  const modelId = decodeURIComponent(rawId || '');
-  if (!modelId || modelId.length > 200) {
-    return res.status(400).json({ success: false, error: 'Invalid model identifier.' });
-  }
-  const result = updateModelEntry(modelId, parsed.data);
-  if (!result.ok) {
-    return res.status(400).json({ success: false, error: result.error });
-  }
-  auditSecurityEvent('admin_model_updated', {
-    adminId: admin.id,
-    modelId,
-    status: parsed.data.status,
-  });
-  return res.json({ success: true, catalogue: result.store });
-});
+);
 
-app.patch('/api/admin/catalogue/settings', (req: Request, res: Response) => {
-  const admin = requireAdminUser(req, res);
-  if (!admin) return;
-  const parsed = adminUpdateSettingsSchema.safeParse(req.body || {});
-  if (!parsed.success) {
-    return res.status(400).json({
-      success: false,
-      error: parsed.error.issues[0]?.message || 'Invalid registry settings.',
+app.patch(
+  '/api/admin/catalogue/settings',
+  requireAdminMiddleware,
+  validateBody(adminUpdateSettingsSchema, 'Invalid registry settings.'),
+  (req: AuthenticatedRequest, res: Response) => {
+    const body = req.validatedBody as {
+      defaultModelId?: string;
+      fallbackModelId?: string | null;
+      enforceFreeModelsOnly?: boolean;
+      maxOutputTokens?: number;
+      dailySpendCapUsd?: number;
+    };
+    const result = updateRegistrySettings(body);
+    if (!result.ok) {
+      return res.status(400).json({ success: false, error: result.error });
+    }
+    auditSecurityEvent('admin_settings_updated', {
+      adminId: req.auth!.user.id,
+      enforceFreeModelsOnly: body.enforceFreeModelsOnly,
     });
+    return res.json({ success: true, catalogue: result.store });
   }
-  const result = updateRegistrySettings(parsed.data);
-  if (!result.ok) {
-    return res.status(400).json({ success: false, error: result.error });
-  }
-  auditSecurityEvent('admin_settings_updated', {
-    adminId: admin.id,
-    enforceFreeModelsOnly: parsed.data.enforceFreeModelsOnly,
-  });
-  return res.json({ success: true, catalogue: result.store });
-});
+);
 
 app.get('/api/voice/config', (_req: Request, res: Response) => {
   res.json({
@@ -385,7 +415,7 @@ app.get('/api/voice/config', (_req: Request, res: Response) => {
 });
 
 // Authentication Endpoints
-app.post('/api/auth/signup', (req: Request, res: Response) => {
+app.post('/api/auth/signup', validateBody(signupSchema, 'Invalid registration fields.'), (req: AuthenticatedRequest, res: Response) => {
   const ip = req.ip || req.socket.remoteAddress || 'unknown';
   const rateCheck = checkRateLimit(`signup_${ip}`, 10, 60000);
   if (!rateCheck.allowed) {
@@ -395,15 +425,11 @@ app.post('/api/auth/signup', (req: Request, res: Response) => {
     });
   }
 
-  const parsed = signupSchema.safeParse(req.body || {});
-  if (!parsed.success) {
-    return res.status(400).json({
-      success: false,
-      error: parsed.error.issues[0]?.message || 'Invalid registration fields.',
-    });
-  }
-
-  const { usernameOrEmail, password, passwordConfirm } = parsed.data;
+  const { usernameOrEmail, password, passwordConfirm } = req.validatedBody as {
+    usernameOrEmail: string;
+    password: string;
+    passwordConfirm?: string;
+  };
   if (passwordConfirm !== undefined && password !== passwordConfirm) {
     return res.status(400).json({
       success: false,
@@ -419,17 +445,14 @@ app.post('/api/auth/signup', (req: Request, res: Response) => {
   return res.json(result);
 });
 
-app.post('/api/auth/login', (req: Request, res: Response) => {
+app.post('/api/auth/login', validateBody(loginSchema, 'Username/email and password are required.'), (req: AuthenticatedRequest, res: Response) => {
   const ip = req.ip || req.socket.remoteAddress || 'unknown';
-  const parsed = loginSchema.safeParse(req.body || {});
-  if (!parsed.success) {
-    return res.status(400).json({
-      success: false,
-      error: parsed.error.issues[0]?.message || 'Username/email and password are required.',
-    });
-  }
+  const { usernameOrEmail, password } = req.validatedBody as {
+    usernameOrEmail: string;
+    password: string;
+  };
 
-  const normalizedId = parsed.data.usernameOrEmail.trim().toLowerCase();
+  const normalizedId = usernameOrEmail.trim().toLowerCase();
   const rateKey = `login_${ip}_${normalizedId}`;
   const rateCheck = checkRateLimit(rateKey, 15, 60000);
   if (!rateCheck.allowed) {
@@ -440,7 +463,7 @@ app.post('/api/auth/login', (req: Request, res: Response) => {
     });
   }
 
-  const result = authenticateUser(normalizedId, parsed.data.password);
+  const result = authenticateUser(normalizedId, password);
   if (!result.success || !result.token) {
     auditSecurityEvent('login_failed', { ip, identifier: normalizedId });
     return res.status(401).json(result);
@@ -450,81 +473,83 @@ app.post('/api/auth/login', (req: Request, res: Response) => {
   return res.json(result);
 });
 
-app.get('/api/auth/me', (req: Request, res: Response) => {
-  const auth = requireAuthenticatedUser(req, res);
-  if (!auth) return;
-  return res.json({ success: true, user: auth.user });
+app.get('/api/auth/me', requireAuthMiddleware, (req: AuthenticatedRequest, res: Response) => {
+  return res.json({ success: true, user: req.auth!.user });
 });
 
-app.get('/api/auth/admin-status', (_req: Request, res: Response) => {
-  res.json({ success: true, ...getAdminBootstrapStatus() });
+app.get('/api/auth/admin-status', requireAuthMiddleware, (req: AuthenticatedRequest, res: Response) => {
+  res.json({ success: true, ...getAdminBootstrapStatus(req.auth!.user.email) });
 });
 
-app.post('/api/auth/claim-admin', (req: Request, res: Response) => {
-  const auth = requireAuthenticatedUser(req, res);
-  if (!auth) return;
+app.post(
+  '/api/auth/claim-admin',
+  requireAuthMiddleware,
+  validateBody(claimAdminSchema, 'Invalid admin claim payload.'),
+  (req: AuthenticatedRequest, res: Response) => {
+    const auth = req.auth!;
+    const ip = req.ip || req.socket.remoteAddress || 'unknown';
+    const rateCheck = checkRateLimit(`claim_admin_${ip}_${auth.user.id}`, 8, 60000);
+    if (!rateCheck.allowed) {
+      return res.status(429).json({
+        success: false,
+        error: `Too many admin verification attempts. Please wait ${rateCheck.retryAfter}s.`,
+      });
+    }
 
-  const ip = req.ip || req.socket.remoteAddress || 'unknown';
-  const rateCheck = checkRateLimit(`claim_admin_${ip}_${auth.user.id}`, 8, 60000);
-  if (!rateCheck.allowed) {
-    return res.status(429).json({
-      success: false,
-      error: `Too many admin verification attempts. Please wait ${rateCheck.retryAfter}s.`,
-    });
+    const { passcode } = req.validatedBody as { passcode?: string };
+    const result = claimAdminRole(auth.user.id, passcode);
+    if (!result.success) {
+      return res.status(403).json(result);
+    }
+    return res.json({ success: true, user: result.user });
   }
+);
 
-  const parsed = claimAdminSchema.safeParse(req.body || {});
-  if (!parsed.success) {
-    return res.status(400).json({
-      success: false,
-      error: parsed.error.issues[0]?.message || 'Invalid admin claim payload.',
-    });
+app.post(
+  '/api/auth/sync-data',
+  requireAuthMiddleware,
+  validateBody(syncDataSchema, 'Invalid account sync payload.'),
+  (req: AuthenticatedRequest, res: Response) => {
+    const auth = req.auth!;
+    const parsedData = req.validatedBody as {
+      notes?: string;
+      themePreference?: 'dark' | 'light';
+      chatSessionCount?: number;
+      savedChats?: unknown[];
+      savedData?: {
+        notes?: string;
+        themePreference?: 'dark' | 'light';
+        chatSessionCount?: number;
+        savedChats?: unknown[];
+      };
+    };
+
+    const payload = parsedData.savedData || parsedData;
+    const cleanData: Record<string, any> = {};
+    if (typeof payload.notes === 'string') cleanData.notes = payload.notes.slice(0, 10000);
+    if (payload.themePreference === 'dark' || payload.themePreference === 'light') {
+      cleanData.themePreference = payload.themePreference;
+    }
+    if (typeof payload.chatSessionCount === 'number' && Number.isFinite(payload.chatSessionCount)) {
+      cleanData.chatSessionCount = Math.max(0, Math.floor(payload.chatSessionCount));
+    }
+    if (Array.isArray(payload.savedChats)) {
+      cleanData.savedChats = payload.savedChats.slice(0, 30);
+    }
+
+    updateUserData(auth.user.id, cleanData);
+    const updatedUser = getUserByToken(auth.token);
+
+    return res.json({ success: true, user: updatedUser });
   }
+);
 
-  const result = claimAdminRole(auth.user.id, parsed.data.passcode);
-  if (!result.success) {
-    return res.status(403).json(result);
-  }
-  return res.json({ success: true, user: result.user });
-});
-
-app.post('/api/auth/sync-data', (req: Request, res: Response) => {
-  const auth = requireAuthenticatedUser(req, res);
-  if (!auth) return;
-
-  const parsed = syncDataSchema.safeParse(req.body || {});
-  if (!parsed.success) {
-    return res.status(400).json({
-      success: false,
-      error: parsed.error.issues[0]?.message || 'Invalid account sync payload.',
-    });
-  }
-
-  const payload = parsed.data.savedData || parsed.data;
-  const cleanData: Record<string, any> = {};
-  if (typeof payload.notes === 'string') cleanData.notes = payload.notes.slice(0, 10000);
-  if (payload.themePreference === 'dark' || payload.themePreference === 'light') {
-    cleanData.themePreference = payload.themePreference;
-  }
-  if (typeof payload.chatSessionCount === 'number' && Number.isFinite(payload.chatSessionCount)) {
-    cleanData.chatSessionCount = Math.max(0, Math.floor(payload.chatSessionCount));
-  }
-  if (Array.isArray(payload.savedChats)) {
-    cleanData.savedChats = payload.savedChats.slice(0, 30);
-  }
-
-  updateUserData(auth.user.id, cleanData);
-  const updatedUser = getUserByToken(auth.token);
-
-  return res.json({ success: true, user: updatedUser });
-});
-
-app.post('/api/auth/logout', (req: Request, res: Response) => {
+app.post('/api/auth/logout', validateBody(logoutSchema, 'Invalid logout payload.'), (req: AuthenticatedRequest, res: Response) => {
   const { token, viaCookie } = extractAuthSession(req);
   if (viaCookie && !verifyMutationOrigin(req)) {
     return res.status(403).json({ success: false, error: 'Cross-site request validation failed.' });
   }
-  const bodyToken = typeof req.body?.token === 'string' ? req.body.token : null;
+  const { token: bodyToken } = req.validatedBody as { token?: string };
   const activeToken = token || bodyToken;
   if (activeToken) {
     revokeSession(activeToken);
@@ -796,6 +821,11 @@ async function startServer() {
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`Camellia AI server running on http://localhost:${PORT}`);
+    if (config.isProd && !config.adminClaimPasscode && !config.adminEmail) {
+      auditSecurityEvent('admin_bootstrap_unrestricted', {
+        recommendation: 'Set ADMIN_CLAIM_PASSCODE or ADMIN_EMAIL in production environment',
+      });
+    }
     if (config.openRouterApiKey || config.anthropicApiKey) {
       setTimeout(() => {
         refreshCatalogueFromProviders().catch((err) => {

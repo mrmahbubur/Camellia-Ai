@@ -328,17 +328,20 @@ export function authenticateUser(
   return { success: true, user: safeUser, token };
 }
 
-export function getAdminBootstrapStatus(): {
+export function getAdminBootstrapStatus(userEmail?: string): {
   hasAdmin: boolean;
   passcodeConfigured: boolean;
   adminEmailRestricted: boolean;
+  eligible: boolean;
 } {
   const users = loadUsers();
   const cfg = getServerConfig();
+  const eligible = !cfg.adminEmail || Boolean(userEmail && isConfiguredAdminEmail(userEmail));
   return {
     hasAdmin: Object.values(users).some((u) => u.role === 'admin'),
     passcodeConfigured: Boolean(cfg.adminClaimPasscode),
     adminEmailRestricted: Boolean(cfg.adminEmail),
+    eligible,
   };
 }
 

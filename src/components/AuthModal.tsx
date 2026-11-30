@@ -80,6 +80,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     hasAdmin: boolean;
     passcodeConfigured: boolean;
     adminEmailRestricted: boolean;
+    eligible?: boolean;
   } | null>(null);
   const [adminPasscode, setAdminPasscode] = useState('');
   const [isClaimingAdmin, setIsClaimingAdmin] = useState(false);
@@ -98,7 +99,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       setNotesSaved(false);
       setAdminPasscode('');
       if (currentUser && currentUser.role !== 'admin') {
-        fetch(getApiUrl('/api/auth/admin-status'), { credentials: 'include' })
+        fetch(getApiUrl('/api/auth/admin-status'), {
+          headers: buildAuthHeaders(),
+          credentials: 'include',
+        })
           .then((r) => (r.ok && isJsonResponse(r) ? r.json() : null))
           .then((data) => {
             if (data?.success) {
@@ -106,6 +110,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 hasAdmin: Boolean(data.hasAdmin),
                 passcodeConfigured: Boolean(data.passcodeConfigured),
                 adminEmailRestricted: Boolean(data.adminEmailRestricted),
+                eligible: data.eligible !== false,
               });
             }
           })
@@ -488,6 +493,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
               {currentUser.role !== 'admin' &&
                 adminStatus &&
+                adminStatus.eligible !== false &&
                 (!adminStatus.hasAdmin || adminStatus.passcodeConfigured) && (
                   <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-[#0B111C] border border-slate-200 dark:border-white/10 space-y-2.5">
                     <div>

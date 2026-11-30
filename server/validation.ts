@@ -79,20 +79,66 @@ export const loginSchema = z.object({
 });
 
 export const claimAdminSchema = z.object({
-  passcode: z.string().min(6, 'Admin passcode must be at least 6 characters.').max(128).optional(),
+  passcode: z.string().trim().min(6, 'Admin passcode must be at least 6 characters.').max(128).optional(),
+});
+
+export const logoutSchema = z
+  .object({
+    token: z.string().trim().min(1).max(256).optional(),
+  })
+  .optional()
+  .default({});
+
+export const modelsQuerySchema = z.object({
+  freeOnly: z.enum(['1', 'true', '0', 'false']).optional(),
+});
+
+const savedSourceSchema = z.object({
+  index: z.number().int().nonnegative().max(100),
+  title: z.string().max(300),
+  uri: z.string().max(2048),
+  domain: z.string().max(255),
+  snippet: z.string().max(1000).optional(),
+});
+
+const savedMessageSchema = z.object({
+  id: z.string().max(128),
+  role: z.enum(['user', 'assistant']),
+  text: z.string().max(64_000),
+  timestamp: z.string().max(64),
+  attachments: z.array(attachmentSchema).max(8).optional(),
+  sources: z.array(savedSourceSchema).max(30).optional(),
+  searchQueries: z.array(z.string().max(300)).max(20).optional(),
+  modelUsed: z.string().max(160).optional(),
+  modelIdUsed: z.string().max(160).optional(),
+  providerUsed: z.enum(['gemini', 'anthropic', 'openrouter']).optional(),
+  switchedFrom: z.string().max(160).optional(),
+  feedback: z.enum(['up', 'down']).nullable().optional(),
+  error: z.boolean().optional(),
+  errorText: z.string().max(1000).optional(),
+});
+
+const savedChatSessionSchema = z.object({
+  id: z.string().max(128),
+  title: z.string().max(200),
+  messages: z.array(savedMessageSchema).max(150),
+  createdAt: z.string().max(64),
+  updatedAt: z.string().max(64),
+  model: z.string().max(160).optional(),
+  pinned: z.boolean().optional(),
 });
 
 export const syncDataSchema = z.object({
   notes: z.string().max(10_000).optional(),
   themePreference: z.enum(['dark', 'light']).optional(),
   chatSessionCount: z.number().int().nonnegative().max(10_000).optional(),
-  savedChats: z.array(z.any()).max(30).optional(),
+  savedChats: z.array(savedChatSessionSchema).max(30).optional(),
   savedData: z
     .object({
       notes: z.string().max(10_000).optional(),
       themePreference: z.enum(['dark', 'light']).optional(),
       chatSessionCount: z.number().int().nonnegative().max(10_000).optional(),
-      savedChats: z.array(z.any()).max(30).optional(),
+      savedChats: z.array(savedChatSessionSchema).max(30).optional(),
     })
     .optional(),
 });
