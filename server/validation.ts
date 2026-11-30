@@ -82,6 +82,30 @@ export const claimAdminSchema = z.object({
   passcode: z.string().trim().min(6, 'Admin passcode must be at least 6 characters.').max(128).optional(),
 });
 
+export const adminStatusResponseSchema = z.object({
+  success: z.literal(true),
+  hasAdmin: z.boolean(),
+  passcodeConfigured: z.boolean(),
+  adminEmailRestricted: z.boolean(),
+  eligible: z.boolean(),
+});
+
+export const adminModelIdParamSchema = z.object({
+  id: z
+    .string()
+    .trim()
+    .min(1, 'Model identifier is required.')
+    .max(200, 'Model identifier is too long.')
+    .transform((val) => {
+      try {
+        return decodeURIComponent(val);
+      } catch {
+        return val;
+      }
+    })
+    .refine((val) => val.length > 0 && val.length <= 200, 'Invalid model identifier.'),
+});
+
 export const logoutSchema = z
   .object({
     token: z.string().trim().min(1).max(256).optional(),
@@ -143,9 +167,12 @@ export const syncDataSchema = z.object({
     .optional(),
 });
 
+export const modelReviewStatusSchema = z.enum(['approved', 'needs_review', 'disabled', 'retired']);
+export const modelPricingTierSchema = z.enum(['free', 'paid', 'unverified']);
+
 export const adminUpdateModelSchema = z.object({
-  status: z.enum(['approved', 'needs_review', 'disabled', 'retired']).optional(),
-  pricingTier: z.enum(['free', 'paid', 'unverified']).optional(),
+  status: modelReviewStatusSchema.optional(),
+  pricingTier: modelPricingTierSchema.optional(),
   name: z.string().trim().min(1).max(120).optional(),
   pricingNote: z.string().trim().min(1).max(200).optional(),
 });
@@ -157,3 +184,15 @@ export const adminUpdateSettingsSchema = z.object({
   maxOutputTokens: z.number().int().min(256).max(16384).optional(),
   dailySpendCapUsd: z.number().min(0).max(500).optional(),
 });
+
+export type ChatRequestInput = z.infer<typeof chatRequestSchema>;
+export type SignupInput = z.infer<typeof signupSchema>;
+export type LoginInput = z.infer<typeof loginSchema>;
+export type ClaimAdminInput = z.infer<typeof claimAdminSchema>;
+export type AdminStatusResponse = z.infer<typeof adminStatusResponseSchema>;
+export type AdminModelIdParamInput = z.infer<typeof adminModelIdParamSchema>;
+export type LogoutInput = z.infer<typeof logoutSchema>;
+export type ModelsQueryInput = z.infer<typeof modelsQuerySchema>;
+export type SyncDataInput = z.infer<typeof syncDataSchema>;
+export type AdminUpdateModelInput = z.infer<typeof adminUpdateModelSchema>;
+export type AdminUpdateSettingsInput = z.infer<typeof adminUpdateSettingsSchema>;

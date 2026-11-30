@@ -4,17 +4,27 @@ import helmet from 'helmet';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import fs from 'fs';
-import { getServerConfig, auditSecurityEvent } from './server/config.js';
+import { getServerConfig, auditSecurityEvent, normalizeSafeOrigin } from './server/config.js';
 import {
   chatRequestSchema,
   signupSchema,
   loginSchema,
   claimAdminSchema,
+  adminModelIdParamSchema,
   logoutSchema,
   modelsQuerySchema,
   syncDataSchema,
   adminUpdateModelSchema,
   adminUpdateSettingsSchema,
+  SignupInput,
+  LoginInput,
+  ClaimAdminInput,
+  AdminModelIdParamInput,
+  LogoutInput,
+  ModelsQueryInput,
+  SyncDataInput,
+  AdminUpdateModelInput,
+  AdminUpdateSettingsInput,
 } from './server/validation.js';
 import type { ZodType } from 'zod';
 import {
@@ -99,29 +109,33 @@ app.use((_req: Request, res: Response, next: NextFunction) => {
   next();
 });
 
-// Strict CORS: allow same-host origins and explicit CORS_ORIGIN allowlist only (no wildcard reflection)
+function getRequestPrimaryHost(req: Request): string {
+  const raw = req.header('x-forwarded-host') || req.header('host') || '';
+  return String(raw).split(',')[0].trim().toLowerCase();
+}
+
+function isAllowedOrigin(requestOrigin: string | undefined, req: Request): boolean {
+  if (!requestOrigin) return false;
+  const normalizedOrigin = normalizeSafeOrigin(requestOrigin);
+  if (!normalizedOrigin) return false;
+
+  const host = getRequestPrimaryHost(req);
+  const isSameHost = Boolean(
+    host &&
+      (normalizedOrigin === `https://${host}` ||
+        normalizedOrigin === `http://${host}`)
+  );
+
+  return isSameHost || config.corsOrigins.includes(normalizedOrigin);
+}
+
+// Strict CORS: allow same-host origins and explicit validated CORS_ORIGIN allowlist only
 app.use(
   cors((req, callback) => {
     const requestOrigin = req.header('Origin');
-    if (!requestOrigin) {
-      return callback(null, { origin: false });
-    }
-
-    const normalizedOrigin = requestOrigin.replace(/\/+$/, '');
-    const host = req.header('x-forwarded-host') || req.header('host');
-    const isSameHost = Boolean(
-      host &&
-        (normalizedOrigin === `https://${host}` ||
-          normalizedOrigin === `http://${host}`)
-    );
-
-    if (
-      isSameHost ||
-      config.corsOrigins.includes(normalizedOrigin)
-    ) {
+    if (isAllowedOrigin(requestOrigin, req)) {
       return callback(null, { origin: true, credentials: true });
     }
-
     return callback(null, { origin: false });
   })
 );
@@ -222,11 +236,7 @@ function clearSessionCookie(req: Request, res: Response): void {
 function verifyMutationOrigin(req: Request): boolean {
   if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') return true;
   if (req.header('X-Requested-With')) return true;
-  const origin = req.header('Origin')?.replace(/\/+$/, '');
-  const host = req.header('x-forwarded-host') || req.header('host');
-  if (!origin) return false;
-  if (host && (origin === `https://${host}` || origin === `http://${host}`)) return true;
-  return config.corsOrigins.includes(origin);
+  return isAllowedOrigin(req.header('Origin'), req);
 }
 
 function extractAuthSession(req: Request): { token: string | null; viaCookie: boolean } {
@@ -244,15 +254,19 @@ function extractAuthSession(req: Request): { token: string | null; viaCookie: bo
 
 type PublicUser = Omit<UserRecord, 'passwordHash' | 'salt'>;
 
-interface AuthenticatedRequest extends Request {
-  auth?: {
-    user: PublicUser;
-    token: string;
-  };
-  validatedBody?: unknown;
+interface AuthContext {
+  user: PublicUser;
+  token: string;
 }
 
-function requireAuthMiddleware(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+interface ValidatedRequest<TBody = unknown, TQuery = unknown, TParams = unknown> extends Request {
+  auth?: AuthContext;
+  validatedBody?: TBody;
+  validatedQuery?: TQuery;
+  validatedParams?: TParams;
+}
+
+function requireAuthMiddleware(req: ValidatedRequest, res: Response, next: NextFunction) {
   const { token, viaCookie } = extractAuthSession(req);
   if (!token) {
     return res.status(401).json({ success: false, error: 'Authentication required.' });
@@ -268,7 +282,7 @@ function requireAuthMiddleware(req: AuthenticatedRequest, res: Response, next: N
   next();
 }
 
-function requireAdminMiddleware(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+function requireAdminMiddleware(req: ValidatedRequest, res: Response, next: NextFunction) {
   requireAuthMiddleware(req, res, () => {
     if (!req.auth || req.auth.user.role !== 'admin') {
       auditSecurityEvent('admin_access_denied', { userId: req.auth?.user.id, path: req.path });
@@ -279,7 +293,7 @@ function requireAdminMiddleware(req: AuthenticatedRequest, res: Response, next: 
 }
 
 function validateBody<T>(schema: ZodType<T>, fallbackMessage = 'Invalid request payload.') {
-  return (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  return (req: ValidatedRequest<T>, res: Response, next: NextFunction) => {
     const parsed = schema.safeParse(req.body ?? {});
     if (!parsed.success) {
       return res.status(400).json({
@@ -288,6 +302,34 @@ function validateBody<T>(schema: ZodType<T>, fallbackMessage = 'Invalid request 
       });
     }
     req.validatedBody = parsed.data;
+    next();
+  };
+}
+
+function validateQuery<T>(schema: ZodType<T>, fallbackMessage = 'Invalid query parameters.') {
+  return (req: ValidatedRequest<unknown, T>, res: Response, next: NextFunction) => {
+    const parsed = schema.safeParse(req.query ?? {});
+    if (!parsed.success) {
+      return res.status(400).json({
+        success: false,
+        error: parsed.error.issues[0]?.message || fallbackMessage,
+      });
+    }
+    req.validatedQuery = parsed.data;
+    next();
+  };
+}
+
+function validateParams<T>(schema: ZodType<T>, fallbackMessage = 'Invalid route parameters.') {
+  return (req: ValidatedRequest<unknown, unknown, T>, res: Response, next: NextFunction) => {
+    const parsed = schema.safeParse(req.params ?? {});
+    if (!parsed.success) {
+      return res.status(400).json({
+        success: false,
+        error: parsed.error.issues[0]?.message || fallbackMessage,
+      });
+    }
+    req.validatedParams = parsed.data;
     next();
   };
 }
@@ -307,17 +349,13 @@ app.get('/api/health', (_req: Request, res: Response) => {
   });
 });
 
-app.get('/api/models', (req: Request, res: Response) => {
-  const parsedQuery = modelsQuerySchema.safeParse(req.query || {});
-  if (!parsedQuery.success) {
-    return res.status(400).json({ success: false, error: 'Invalid model query filter.' });
-  }
-  const freeOnly = parsedQuery.data.freeOnly === '1' || parsedQuery.data.freeOnly === 'true';
+app.get('/api/models', validateQuery(modelsQuerySchema, 'Invalid model query filter.'), (req: ValidatedRequest<unknown, ModelsQueryInput>, res: Response) => {
+  const freeOnly = req.validatedQuery?.freeOnly === '1' || req.validatedQuery?.freeOnly === 'true';
   return res.json(getPublicModels({ freeOnly }));
 });
 
 // Admin-Only Dynamic Model Governance Routes (no GitHub commit required)
-app.get('/api/admin/catalogue', requireAdminMiddleware, (_req: AuthenticatedRequest, res: Response) => {
+app.get('/api/admin/catalogue', requireAdminMiddleware, (_req: ValidatedRequest, res: Response) => {
   res.json({
     success: true,
     catalogue: loadCatalogue(),
@@ -325,7 +363,7 @@ app.get('/api/admin/catalogue', requireAdminMiddleware, (_req: AuthenticatedRequ
   });
 });
 
-app.post('/api/admin/catalogue/refresh', requireAdminMiddleware, async (req: AuthenticatedRequest, res: Response) => {
+app.post('/api/admin/catalogue/refresh', requireAdminMiddleware, async (req: ValidatedRequest, res: Response) => {
   auditSecurityEvent('admin_catalogue_refresh', { adminId: req.auth!.user.id });
   const result = await refreshCatalogueFromProviders();
   res.json({
@@ -340,19 +378,11 @@ app.post('/api/admin/catalogue/refresh', requireAdminMiddleware, async (req: Aut
 app.patch(
   '/api/admin/catalogue/models/:id',
   requireAdminMiddleware,
+  validateParams(adminModelIdParamSchema, 'Invalid model identifier.'),
   validateBody(adminUpdateModelSchema, 'Invalid model update parameters.'),
-  (req: AuthenticatedRequest, res: Response) => {
-    const body = req.validatedBody as {
-      status?: 'approved' | 'needs_review' | 'disabled' | 'retired';
-      pricingTier?: 'free' | 'paid' | 'unverified';
-      name?: string;
-      pricingNote?: string;
-    };
-    const rawId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
-    const modelId = decodeURIComponent(rawId || '');
-    if (!modelId || modelId.length > 200) {
-      return res.status(400).json({ success: false, error: 'Invalid model identifier.' });
-    }
+  (req: ValidatedRequest<AdminUpdateModelInput, unknown, AdminModelIdParamInput>, res: Response) => {
+    const body = req.validatedBody!;
+    const modelId = req.validatedParams!.id;
     const result = updateModelEntry(modelId, body);
     if (!result.ok) {
       return res.status(400).json({ success: false, error: result.error });
@@ -370,14 +400,8 @@ app.patch(
   '/api/admin/catalogue/settings',
   requireAdminMiddleware,
   validateBody(adminUpdateSettingsSchema, 'Invalid registry settings.'),
-  (req: AuthenticatedRequest, res: Response) => {
-    const body = req.validatedBody as {
-      defaultModelId?: string;
-      fallbackModelId?: string | null;
-      enforceFreeModelsOnly?: boolean;
-      maxOutputTokens?: number;
-      dailySpendCapUsd?: number;
-    };
+  (req: ValidatedRequest<AdminUpdateSettingsInput>, res: Response) => {
+    const body = req.validatedBody!;
     const result = updateRegistrySettings(body);
     if (!result.ok) {
       return res.status(400).json({ success: false, error: result.error });
@@ -415,7 +439,7 @@ app.get('/api/voice/config', (_req: Request, res: Response) => {
 });
 
 // Authentication Endpoints
-app.post('/api/auth/signup', validateBody(signupSchema, 'Invalid registration fields.'), (req: AuthenticatedRequest, res: Response) => {
+app.post('/api/auth/signup', validateBody(signupSchema, 'Invalid registration fields.'), (req: ValidatedRequest<SignupInput>, res: Response) => {
   const ip = req.ip || req.socket.remoteAddress || 'unknown';
   const rateCheck = checkRateLimit(`signup_${ip}`, 10, 60000);
   if (!rateCheck.allowed) {
@@ -425,11 +449,7 @@ app.post('/api/auth/signup', validateBody(signupSchema, 'Invalid registration fi
     });
   }
 
-  const { usernameOrEmail, password, passwordConfirm } = req.validatedBody as {
-    usernameOrEmail: string;
-    password: string;
-    passwordConfirm?: string;
-  };
+  const { usernameOrEmail, password, passwordConfirm } = req.validatedBody!;
   if (passwordConfirm !== undefined && password !== passwordConfirm) {
     return res.status(400).json({
       success: false,
@@ -445,12 +465,9 @@ app.post('/api/auth/signup', validateBody(signupSchema, 'Invalid registration fi
   return res.json(result);
 });
 
-app.post('/api/auth/login', validateBody(loginSchema, 'Username/email and password are required.'), (req: AuthenticatedRequest, res: Response) => {
+app.post('/api/auth/login', validateBody(loginSchema, 'Username/email and password are required.'), (req: ValidatedRequest<LoginInput>, res: Response) => {
   const ip = req.ip || req.socket.remoteAddress || 'unknown';
-  const { usernameOrEmail, password } = req.validatedBody as {
-    usernameOrEmail: string;
-    password: string;
-  };
+  const { usernameOrEmail, password } = req.validatedBody!;
 
   const normalizedId = usernameOrEmail.trim().toLowerCase();
   const rateKey = `login_${ip}_${normalizedId}`;
@@ -473,11 +490,11 @@ app.post('/api/auth/login', validateBody(loginSchema, 'Username/email and passwo
   return res.json(result);
 });
 
-app.get('/api/auth/me', requireAuthMiddleware, (req: AuthenticatedRequest, res: Response) => {
+app.get('/api/auth/me', requireAuthMiddleware, (req: ValidatedRequest, res: Response) => {
   return res.json({ success: true, user: req.auth!.user });
 });
 
-app.get('/api/auth/admin-status', requireAuthMiddleware, (req: AuthenticatedRequest, res: Response) => {
+app.get('/api/auth/admin-status', requireAuthMiddleware, (req: ValidatedRequest, res: Response) => {
   res.json({ success: true, ...getAdminBootstrapStatus(req.auth!.user.email) });
 });
 
@@ -485,7 +502,7 @@ app.post(
   '/api/auth/claim-admin',
   requireAuthMiddleware,
   validateBody(claimAdminSchema, 'Invalid admin claim payload.'),
-  (req: AuthenticatedRequest, res: Response) => {
+  (req: ValidatedRequest<ClaimAdminInput>, res: Response) => {
     const auth = req.auth!;
     const ip = req.ip || req.socket.remoteAddress || 'unknown';
     const rateCheck = checkRateLimit(`claim_admin_${ip}_${auth.user.id}`, 8, 60000);
@@ -496,7 +513,7 @@ app.post(
       });
     }
 
-    const { passcode } = req.validatedBody as { passcode?: string };
+    const { passcode } = req.validatedBody!;
     const result = claimAdminRole(auth.user.id, passcode);
     if (!result.success) {
       return res.status(403).json(result);
@@ -509,21 +526,9 @@ app.post(
   '/api/auth/sync-data',
   requireAuthMiddleware,
   validateBody(syncDataSchema, 'Invalid account sync payload.'),
-  (req: AuthenticatedRequest, res: Response) => {
+  (req: ValidatedRequest<SyncDataInput>, res: Response) => {
     const auth = req.auth!;
-    const parsedData = req.validatedBody as {
-      notes?: string;
-      themePreference?: 'dark' | 'light';
-      chatSessionCount?: number;
-      savedChats?: unknown[];
-      savedData?: {
-        notes?: string;
-        themePreference?: 'dark' | 'light';
-        chatSessionCount?: number;
-        savedChats?: unknown[];
-      };
-    };
-
+    const parsedData = req.validatedBody!;
     const payload = parsedData.savedData || parsedData;
     const cleanData: Record<string, any> = {};
     if (typeof payload.notes === 'string') cleanData.notes = payload.notes.slice(0, 10000);
@@ -544,12 +549,12 @@ app.post(
   }
 );
 
-app.post('/api/auth/logout', validateBody(logoutSchema, 'Invalid logout payload.'), (req: AuthenticatedRequest, res: Response) => {
+app.post('/api/auth/logout', validateBody(logoutSchema, 'Invalid logout payload.'), (req: ValidatedRequest<LogoutInput>, res: Response) => {
   const { token, viaCookie } = extractAuthSession(req);
   if (viaCookie && !verifyMutationOrigin(req)) {
     return res.status(403).json({ success: false, error: 'Cross-site request validation failed.' });
   }
-  const { token: bodyToken } = req.validatedBody as { token?: string };
+  const { token: bodyToken } = req.validatedBody!;
   const activeToken = token || bodyToken;
   if (activeToken) {
     revokeSession(activeToken);

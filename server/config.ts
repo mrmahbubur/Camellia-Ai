@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 export interface ServerConfig {
   port: number;
-  nodeEnv: string;
+  nodeEnv: 'development' | 'production' | 'test';
   isProd: boolean;
   geminiApiKey: string;
   openRouterApiKey: string;
@@ -12,54 +12,88 @@ export interface ServerConfig {
   corsOrigins: string[];
 }
 
-const envSchema = z.object({
-  PORT: z.string().optional(),
-  NODE_ENV: z.string().optional(),
-  GEMINI_API_KEY: z.string().optional(),
-  OPENROUTER_API_KEY: z.string().optional(),
-  ANTHROPIC_API_KEY: z.string().optional(),
-  ADMIN_EMAIL: z.string().optional(),
-  ADMIN_CLAIM_PASSCODE: z.string().optional(),
-  CORS_ORIGIN: z.string().optional(),
+export function normalizeSafeOrigin(rawOrigin: string): string | null {
+  const trimmed = rawOrigin.trim();
+  if (!trimmed || trimmed === '*') return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+    if (parsed.username || parsed.password) return null;
+    if ((parsed.pathname && parsed.pathname !== '/') || parsed.search || parsed.hash) {
+      return null;
+    }
+    return parsed.origin.toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
+const portSchema = z
+  .string()
+  .optional()
+  .transform((val) => {
+    const parsed = val ? Number.parseInt(val.trim(), 10) : 3000;
+    return Number.isInteger(parsed) && parsed > 0 && parsed <= 65535 ? parsed : 3000;
+  });
+
+const nodeEnvSchema = z
+  .string()
+  .optional()
+  .transform((val): 'development' | 'production' | 'test' => {
+    const trimmed = (val || '').trim().toLowerCase();
+    if (trimmed === 'production') return 'production';
+    if (trimmed === 'test') return 'test';
+    return 'development';
+  });
+
+const optionalSecretSchema = z
+  .string()
+  .optional()
+  .transform((val) => (val || '').trim());
+
+const adminEmailSchema = z
+  .string()
+  .optional()
+  .transform((val) => {
+    const trimmed = (val || '').trim().toLowerCase();
+    return z.string().email().safeParse(trimmed).success ? trimmed : '';
+  });
+
+const corsOriginsSchema = z
+  .string()
+  .optional()
+  .transform((val) => {
+    const unique = new Set<string>();
+    for (const part of (val || '').split(',')) {
+      const normalized = normalizeSafeOrigin(part);
+      if (normalized) unique.add(normalized);
+    }
+    return Array.from(unique);
+  });
+
+const serverEnvSchema = z.object({
+  PORT: portSchema,
+  NODE_ENV: nodeEnvSchema,
+  GEMINI_API_KEY: optionalSecretSchema,
+  OPENROUTER_API_KEY: optionalSecretSchema,
+  ANTHROPIC_API_KEY: optionalSecretSchema,
+  ADMIN_EMAIL: adminEmailSchema,
+  ADMIN_CLAIM_PASSCODE: optionalSecretSchema,
+  CORS_ORIGIN: corsOriginsSchema,
 });
 
-function parsePort(raw?: string): number {
-  const parsed = raw ? parseInt(raw, 10) : 3000;
-  return Number.isFinite(parsed) && parsed > 0 && parsed <= 65535 ? parsed : 3000;
-}
-
-function parseCorsOrigins(raw?: string): string[] {
-  return (raw || '')
-    .split(',')
-    .map((origin) => origin.trim().replace(/\/+$/, ''))
-    .filter((origin) => {
-      if (!origin) return false;
-      try {
-        const parsed = new URL(origin);
-        return parsed.protocol === 'https:' || parsed.protocol === 'http:';
-      } catch {
-        return false;
-      }
-    });
-}
-
 export function getServerConfig(): ServerConfig {
-  const parsed = envSchema.safeParse(process.env);
-  const env = parsed.success ? parsed.data : process.env;
-  const nodeEnv = (env.NODE_ENV || 'development').trim();
-  const rawAdminEmail = (env.ADMIN_EMAIL || '').trim().toLowerCase();
-  const validAdminEmail = z.string().email().safeParse(rawAdminEmail).success ? rawAdminEmail : '';
-
+  const env = serverEnvSchema.parse(process.env);
   return {
-    port: parsePort(env.PORT),
-    nodeEnv,
-    isProd: nodeEnv === 'production',
-    geminiApiKey: (env.GEMINI_API_KEY || '').trim(),
-    openRouterApiKey: (env.OPENROUTER_API_KEY || '').trim(),
-    anthropicApiKey: (env.ANTHROPIC_API_KEY || '').trim(),
-    adminEmail: validAdminEmail,
-    adminClaimPasscode: (env.ADMIN_CLAIM_PASSCODE || '').trim(),
-    corsOrigins: parseCorsOrigins(env.CORS_ORIGIN),
+    port: env.PORT,
+    nodeEnv: env.NODE_ENV,
+    isProd: env.NODE_ENV === 'production',
+    geminiApiKey: env.GEMINI_API_KEY,
+    openRouterApiKey: env.OPENROUTER_API_KEY,
+    anthropicApiKey: env.ANTHROPIC_API_KEY,
+    adminEmail: env.ADMIN_EMAIL,
+    adminClaimPasscode: env.ADMIN_CLAIM_PASSCODE,
+    corsOrigins: env.CORS_ORIGIN,
   };
 }
 
