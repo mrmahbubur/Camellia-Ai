@@ -117,55 +117,108 @@ export const modelsQuerySchema = z.object({
   freeOnly: z.enum(['1', 'true', '0', 'false']).optional(),
 });
 
-const savedSourceSchema = z.object({
-  index: z.number().int().nonnegative().max(100),
-  title: z.string().max(300),
-  uri: z.string().max(2048),
-  domain: z.string().max(255),
-  snippet: z.string().max(1000).optional(),
-});
+function isSafeHttpUrl(val: string): boolean {
+  try {
+    const parsed = new URL(val);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
 
-const savedMessageSchema = z.object({
-  id: z.string().max(128),
-  role: z.enum(['user', 'assistant']),
-  text: z.string().max(64_000),
-  timestamp: z.string().max(64),
-  attachments: z.array(attachmentSchema).max(8).optional(),
-  sources: z.array(savedSourceSchema).max(30).optional(),
-  searchQueries: z.array(z.string().max(300)).max(20).optional(),
-  modelUsed: z.string().max(160).optional(),
-  modelIdUsed: z.string().max(160).optional(),
-  providerUsed: z.enum(['gemini', 'anthropic', 'openrouter']).optional(),
-  switchedFrom: z.string().max(160).optional(),
-  feedback: z.enum(['up', 'down']).nullable().optional(),
-  error: z.boolean().optional(),
-  errorText: z.string().max(1000).optional(),
-});
+const safeIsoTimestampSchema = z
+  .string()
+  .trim()
+  .min(1, 'Timestamp is required.')
+  .max(64)
+  .refine((val) => !Number.isNaN(Date.parse(val)), 'Invalid ISO timestamp.');
 
-const savedChatSessionSchema = z.object({
-  id: z.string().max(128),
-  title: z.string().max(200),
-  messages: z.array(savedMessageSchema).max(150),
-  createdAt: z.string().max(64),
-  updatedAt: z.string().max(64),
-  model: z.string().max(160).optional(),
-  pinned: z.boolean().optional(),
-});
+const savedAttachmentMetadataSchema = z
+  .object({
+    id: z.string().max(128).optional(),
+    name: z
+      .string()
+      .trim()
+      .min(1)
+      .max(255)
+      .refine((val) => !BLOCKED_ATTACHMENT_EXTENSIONS.test(val), {
+        message: 'Executable attachment file types are not permitted.',
+      }),
+    type: z
+      .string()
+      .trim()
+      .max(128)
+      .refine(
+        (mime) => !BLOCKED_ATTACHMENT_MIME_PREFIXES.some((blocked) => mime.toLowerCase().startsWith(blocked)),
+        { message: 'Unsupported executable attachment MIME type.' }
+      ),
+    size: z.number().int().nonnegative().max(15 * 1024 * 1024).optional(),
+  })
+  .strict();
 
-export const syncDataSchema = z.object({
-  notes: z.string().max(10_000).optional(),
-  themePreference: z.enum(['dark', 'light']).optional(),
-  chatSessionCount: z.number().int().nonnegative().max(10_000).optional(),
-  savedChats: z.array(savedChatSessionSchema).max(30).optional(),
-  savedData: z
-    .object({
-      notes: z.string().max(10_000).optional(),
-      themePreference: z.enum(['dark', 'light']).optional(),
-      chatSessionCount: z.number().int().nonnegative().max(10_000).optional(),
-      savedChats: z.array(savedChatSessionSchema).max(30).optional(),
-    })
-    .optional(),
-});
+const savedSourceSchema = z
+  .object({
+    index: z.number().int().nonnegative().max(100),
+    title: z.string().trim().max(300),
+    uri: z
+      .string()
+      .trim()
+      .max(2048)
+      .refine(isSafeHttpUrl, 'Source URI must be a valid HTTP or HTTPS URL.'),
+    domain: z.string().trim().max(255),
+    snippet: z.string().trim().max(1000).optional(),
+  })
+  .strict();
+
+const savedMessageSchema = z
+  .object({
+    id: z.string().trim().min(1).max(128),
+    role: z.enum(['user', 'assistant']),
+    text: z.string().max(64_000),
+    timestamp: safeIsoTimestampSchema,
+    attachments: z.array(savedAttachmentMetadataSchema).max(8).optional(),
+    sources: z.array(savedSourceSchema).max(30).optional(),
+    searchQueries: z.array(z.string().trim().max(300)).max(20).optional(),
+    modelUsed: z.string().trim().max(160).optional(),
+    modelIdUsed: z.string().trim().max(160).optional(),
+    providerUsed: z.enum(['gemini', 'anthropic', 'openrouter']).optional(),
+    switchedFrom: z.string().trim().max(160).optional(),
+    feedback: z.enum(['up', 'down']).nullable().optional(),
+    error: z.boolean().optional(),
+    errorText: z.string().trim().max(1000).optional(),
+  })
+  .strict();
+
+const savedChatSessionSchema = z
+  .object({
+    id: z.string().trim().min(1).max(128),
+    title: z.string().trim().max(200),
+    messages: z.array(savedMessageSchema).max(150),
+    createdAt: safeIsoTimestampSchema,
+    updatedAt: safeIsoTimestampSchema,
+    model: z.string().trim().max(160).optional(),
+    pinned: z.boolean().optional(),
+  })
+  .strict();
+
+const syncPayloadFieldsSchema = z
+  .object({
+    notes: z.string().max(10_000).optional(),
+    themePreference: z.enum(['dark', 'light']).optional(),
+    chatSessionCount: z.number().int().nonnegative().max(10_000).optional(),
+    savedChats: z.array(savedChatSessionSchema).max(30).optional(),
+  })
+  .strict();
+
+export const syncDataSchema = z
+  .object({
+    notes: z.string().max(10_000).optional(),
+    themePreference: z.enum(['dark', 'light']).optional(),
+    chatSessionCount: z.number().int().nonnegative().max(10_000).optional(),
+    savedChats: z.array(savedChatSessionSchema).max(30).optional(),
+    savedData: syncPayloadFieldsSchema.optional(),
+  })
+  .strict();
 
 export const modelReviewStatusSchema = z.enum(['approved', 'needs_review', 'disabled', 'retired']);
 export const modelPricingTierSchema = z.enum(['free', 'paid', 'unverified']);

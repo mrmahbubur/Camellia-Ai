@@ -22,6 +22,7 @@ import {
   normalizeModelId
 } from './types/chat';
 import { getApiUrl, isJsonResponse, getApiBaseUrl, verifySameOriginBackend } from './utils/api';
+import { trackAnalyticsEvent } from './utils/analytics';
 
 const SESSIONS_STORAGE_KEY = 'camellia_chat_sessions';
 const ACTIVE_SESSION_STORAGE_KEY = 'camellia_active_session_id';
@@ -96,12 +97,25 @@ function sanitizeRestoredSessions(raw: unknown): ChatSession[] {
       }
       seenMessageIds.add(msgId);
 
+      const safeSources = Array.isArray(rawMsg.sources)
+        ? rawMsg.sources.filter((src) => {
+            if (!src || typeof src.uri !== 'string') return false;
+            try {
+              const parsed = new URL(src.uri);
+              return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+            } catch {
+              return false;
+            }
+          })
+        : undefined;
+
       sanitizedMessages.push({
         ...rawMsg,
         id: msgId,
         role,
         text: typeof rawMsg.text === 'string' ? rawMsg.text : '',
         timestamp: toValidIsoTimestamp(rawMsg.timestamp, now),
+        ...(safeSources ? { sources: safeSources } : {}),
         isStreaming: false
       });
     }
@@ -439,6 +453,7 @@ export function App() {
     const newSession = createInitialSession(initialModel);
     setSessions((prev) => [newSession, ...prev]);
     setActiveSessionId(newSession.id);
+    trackAnalyticsEvent('new_chat_started', { mode: settings.mode, model: initialModel });
   };
 
   const handleNewChatRef = useRef(handleNewChat);
@@ -698,6 +713,12 @@ export function App() {
     const requestController = new AbortController();
     setIsStreaming(true);
     abortControllerRef.current = requestController;
+    trackAnalyticsEvent('chat_message_sent', {
+      mode: settings.mode,
+      model: settings.model,
+      web_search: settings.webSearchEnabled,
+      attachments_count: attachments.length,
+    });
 
     const validHistory = baseMessages.filter(
       (m) => !m.error && (m.text.trim() || (m.attachments && m.attachments.length > 0))

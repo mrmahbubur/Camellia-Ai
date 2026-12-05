@@ -32,6 +32,7 @@ import {
   authenticateUser,
   getUserByToken,
   updateUserData,
+  sanitizeSavedUserData,
   revokeSession,
   getAdminBootstrapStatus,
   claimAdminRole,
@@ -95,13 +96,16 @@ app.use(
           "'unsafe-inline'",
           'blob:',
           'https://www.googletagmanager.com',
+          'https://tagmanager.google.com',
           'https://www.google-analytics.com',
+          'https://ssl.google-analytics.com',
         ],
         styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com', 'https://cdn.jsdelivr.net'],
         fontSrc: ["'self'", 'https://fonts.gstatic.com', 'https://cdn.jsdelivr.net', 'data:'],
         imgSrc: ["'self'", 'data:', 'blob:', 'https:'],
         workerSrc: ["'self'", 'blob:'],
         connectSrc: ["'self'", 'https:'],
+        frameSrc: ["'self'", 'https://www.googletagmanager.com'],
         frameAncestors: ["'self'", 'https://aistudio.google.com', 'https://*.google.com'],
         objectSrc: ["'none'"],
         baseUri: ["'self'"],
@@ -536,17 +540,7 @@ app.post(
     const auth = req.auth!;
     const parsedData = req.validatedBody!;
     const payload = parsedData.savedData || parsedData;
-    const cleanData: Record<string, any> = {};
-    if (typeof payload.notes === 'string') cleanData.notes = payload.notes.slice(0, 10000);
-    if (payload.themePreference === 'dark' || payload.themePreference === 'light') {
-      cleanData.themePreference = payload.themePreference;
-    }
-    if (typeof payload.chatSessionCount === 'number' && Number.isFinite(payload.chatSessionCount)) {
-      cleanData.chatSessionCount = Math.max(0, Math.floor(payload.chatSessionCount));
-    }
-    if (Array.isArray(payload.savedChats)) {
-      cleanData.savedChats = payload.savedChats.slice(0, 30);
-    }
+    const cleanData = sanitizeSavedUserData(payload);
 
     updateUserData(auth.user.id, cleanData);
     const updatedUser = getUserByToken(auth.token);
@@ -793,6 +787,11 @@ async function handleChatStreamRequest(req: Request, res: Response) {
 app.post('/api/chat/stream', handleChatStreamRequest);
 app.post('/api/chat', handleChatStreamRequest);
 
+// Return structured JSON 404 for unmatched API endpoints instead of serving SPA HTML
+app.use('/api', (_req: Request, res: Response) => {
+  res.status(404).json({ success: false, error: 'API endpoint not found.' });
+});
+
 // Generic error handler — never expose internal stack traces to clients
 app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
   console.error('[SERVER ERROR]', err?.message || err);
@@ -801,11 +800,6 @@ app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
   res.status(status).json({
     error: status === 413 ? 'Uploaded payload exceeds the maximum allowed size.' : 'Unable to process request right now.',
   });
-});
-
-// Return structured JSON 404 for unmatched API endpoints instead of serving SPA HTML
-app.use('/api', (_req: Request, res: Response) => {
-  res.status(404).json({ success: false, error: 'API endpoint not found.' });
 });
 
 // Server Startup with Vite integration

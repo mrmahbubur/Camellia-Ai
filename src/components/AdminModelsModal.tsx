@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   X,
   RefreshCw,
@@ -58,6 +58,8 @@ export const AdminModelsModal: React.FC<AdminModelsModalProps> = ({
   const [maxOutputTokens, setMaxOutputTokens] = useState(8192);
   const [dailySpendCapUsd, setDailySpendCapUsd] = useState(5);
 
+  const closeButtonRef = useRef<HTMLButtonElement | null>(null);
+
   const syncSettingsFields = (store: AdminCatalogueStore) => {
     setDefaultModelId(store.defaultModelId);
     setFallbackModelId(store.fallbackModelId || '');
@@ -102,12 +104,26 @@ export const AdminModelsModal: React.FC<AdminModelsModalProps> = ({
   }, [getRequestHeaders]);
 
   useEffect(() => {
-    if (isOpen) {
-      setRefreshNotes([]);
-      setInfoMsg('');
-      fetchCatalogue();
-    }
-  }, [isOpen, fetchCatalogue]);
+    if (!isOpen) return;
+    setRefreshNotes([]);
+    setInfoMsg('');
+    fetchCatalogue();
+    const timer = window.setTimeout(() => {
+      closeButtonRef.current?.focus();
+    }, 30);
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isOpen, fetchCatalogue, onClose]);
 
   if (!isOpen) return null;
 
@@ -213,9 +229,16 @@ export const AdminModelsModal: React.FC<AdminModelsModalProps> = ({
     }
   };
 
-  const approvedModels = (catalogue?.models || []).filter((m) => m.status === 'approved');
+  const allModels = catalogue?.models || [];
+  const approvedModels = allModels.filter((m) => m.status === 'approved');
   const approvedFreeModels = approvedModels.filter((m) => m.pricingTier === 'free');
-  const filteredModels = (catalogue?.models || []).filter((m: AdminCatalogueEntry) =>
+  const statusCounts: Record<'all' | 'approved' | 'needs_review' | 'disabled', number> = {
+    all: allModels.length,
+    approved: approvedModels.length,
+    needs_review: allModels.filter((m) => m.status === 'needs_review').length,
+    disabled: allModels.filter((m) => m.status === 'disabled').length,
+  };
+  const filteredModels = allModels.filter((m: AdminCatalogueEntry) =>
     statusFilter === 'all' ? true : m.status === statusFilter
   );
 
@@ -240,35 +263,40 @@ export const AdminModelsModal: React.FC<AdminModelsModalProps> = ({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Model Catalogue Governance"
+      aria-labelledby="admin-models-modal-title"
+      aria-describedby="admin-models-modal-desc"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
       className={`fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/65 ${
         is3DView ? '' : 'backdrop-blur-xs'
       }`}
     >
       <div className="w-full max-w-3xl rounded-2xl bg-[var(--surface)] border border-[var(--border)] shadow-2xl text-[var(--text)] overflow-hidden flex flex-col max-h-[92dvh]">
         {/* Header */}
-        <div className="px-5 py-4 border-b border-[var(--border)] flex items-center justify-between bg-[var(--surface-elevated)]/60 shrink-0">
-          <div className="flex items-center gap-2.5">
-            <div className="p-2 rounded-xl bg-[var(--accent-soft)] border border-[var(--accent)]/30 text-[var(--accent)]">
-              <SlidersHorizontal className="w-5 h-5" />
+        <div className="px-5 py-4 border-b border-[var(--border)] flex items-center justify-between gap-3 bg-[var(--surface-elevated)]/60 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="p-2 rounded-xl bg-[var(--accent-soft)] border border-[var(--accent)]/30 text-[var(--accent)] shrink-0">
+              <SlidersHorizontal className="w-5 h-5" aria-hidden="true" />
             </div>
-            <div>
-              <h2 className="font-semibold text-sm sm:text-base">
+            <div className="min-w-0">
+              <h2 id="admin-models-modal-title" className="font-semibold text-sm sm:text-base truncate">
                 Model Catalogue Governance · Admin
               </h2>
-              <p className="text-[11px] text-[var(--muted)]">
+              <p id="admin-models-modal-desc" className="text-[11px] text-[var(--muted)] leading-snug">
                 Refresh providers, review models, enforce free-only mode, and set spend limits without redeploying
               </p>
             </div>
           </div>
 
           <button
+            ref={closeButtonRef}
             type="button"
             onClick={onClose}
             aria-label="Close admin model catalogue"
-            className="p-2 rounded-lg text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--surface-elevated)] transition-colors cursor-pointer"
+            className="p-2 rounded-lg text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--surface-elevated)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] transition-colors cursor-pointer shrink-0"
           >
-            <X className="w-4 h-4" />
+            <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
 
@@ -277,7 +305,7 @@ export const AdminModelsModal: React.FC<AdminModelsModalProps> = ({
           {/* Provider Credential Status & Refresh Bar */}
           <div className="flex flex-wrap items-center justify-between gap-3 py-3 border-b border-[var(--border)]">
             <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--muted)]">
-              <KeyRound className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
+              <KeyRound className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" aria-hidden="true" />
               <span className="font-medium text-[var(--text)]">Server Keys:</span>
               {(['gemini', 'anthropic', 'openrouter'] as ModelProvider[]).map((prov, i) => (
                 <React.Fragment key={prov}>
@@ -296,23 +324,31 @@ export const AdminModelsModal: React.FC<AdminModelsModalProps> = ({
               type="button"
               onClick={handleRefreshFromProviders}
               disabled={isRefreshing || isLoading}
-              className="px-4 py-2 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white font-semibold text-xs transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
+              aria-busy={isRefreshing}
+              className="px-4 py-2 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white font-semibold text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--surface)] transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap shrink-0"
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
+              <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} aria-hidden="true" />
               <span>{isRefreshing ? 'Refreshing...' : 'Refresh Catalogue'}</span>
             </button>
           </div>
 
           {errorMsg && (
-            <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-[var(--danger)] text-xs flex items-start gap-2">
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+            <div
+              role="alert"
+              className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-[var(--danger)] text-xs flex items-start gap-2"
+            >
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
               <span>{errorMsg}</span>
             </div>
           )}
 
           {infoMsg && (
-            <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-[var(--success)] text-xs flex items-start gap-2">
-              <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+            <div
+              role="status"
+              aria-live="polite"
+              className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-[var(--success)] text-xs flex items-start gap-2"
+            >
+              <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
               <div className="space-y-1">
                 <div>{infoMsg}</div>
                 {refreshNotes.length > 0 && (
@@ -323,7 +359,7 @@ export const AdminModelsModal: React.FC<AdminModelsModalProps> = ({
           )}
 
           {isLoading && !catalogue ? (
-            <div className="py-10 text-center text-xs text-[var(--muted)]">
+            <div role="status" aria-live="polite" className="py-10 text-center text-xs text-[var(--muted)]">
               Loading server model catalogue...
             </div>
           ) : catalogue ? (
@@ -331,11 +367,12 @@ export const AdminModelsModal: React.FC<AdminModelsModalProps> = ({
               {/* Dynamic Routing & Spend Governance Settings */}
               <form
                 onSubmit={handleSaveSettings}
+                aria-label="Default Routing and Spend Controls"
                 className="p-4 rounded-xl bg-[var(--bg)] border border-[var(--border)] space-y-4"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2 text-xs font-semibold">
-                    <ShieldCheck className="w-4 h-4 text-[var(--accent)]" />
+                    <ShieldCheck className="w-4 h-4 text-[var(--accent)]" aria-hidden="true" />
                     <span>Default Routing &amp; Spend Controls</span>
                   </div>
                   <span className="text-[11px] text-[var(--muted)] tabular-nums">
@@ -347,14 +384,15 @@ export const AdminModelsModal: React.FC<AdminModelsModalProps> = ({
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                  <div className="space-y-1">
-                    <label className="font-medium text-[var(--muted)] block">
+                  <div className="space-y-1.5">
+                    <label htmlFor="admin-default-model" className="font-medium text-[var(--muted)] block">
                       Default Model (Approved)
                     </label>
                     <select
+                      id="admin-default-model"
                       value={defaultModelId}
                       onChange={(e) => setDefaultModelId(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-[var(--text)] focus:outline-none focus:border-[var(--accent)]"
+                      className="w-full px-3 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-[var(--text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40 focus:border-[var(--accent)] transition-colors"
                     >
                       {approvedModels.map((m) => (
                         <option key={m.id} value={m.id}>
@@ -364,14 +402,15 @@ export const AdminModelsModal: React.FC<AdminModelsModalProps> = ({
                     </select>
                   </div>
 
-                  <div className="space-y-1">
-                    <label className="font-medium text-[var(--muted)] block">
+                  <div className="space-y-1.5">
+                    <label htmlFor="admin-fallback-model" className="font-medium text-[var(--muted)] block">
                       Safe Fallback Model (Free Tier Only)
                     </label>
                     <select
+                      id="admin-fallback-model"
                       value={fallbackModelId}
                       onChange={(e) => setFallbackModelId(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-[var(--text)] focus:outline-none focus:border-[var(--accent)]"
+                      className="w-full px-3 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-[var(--text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40 focus:border-[var(--accent)] transition-colors"
                     >
                       <option value="">No automatic fallback</option>
                       {approvedFreeModels.map((m) => (
@@ -382,33 +421,35 @@ export const AdminModelsModal: React.FC<AdminModelsModalProps> = ({
                     </select>
                   </div>
 
-                  <div className="space-y-1">
-                    <label className="font-medium text-[var(--muted)] block">
+                  <div className="space-y-1.5">
+                    <label htmlFor="admin-max-output-tokens" className="font-medium text-[var(--muted)] block">
                       Max Output Tokens (256 – 16,384)
                     </label>
                     <input
+                      id="admin-max-output-tokens"
                       type="number"
                       min={256}
                       max={16384}
                       value={maxOutputTokens}
                       onChange={(e) => setMaxOutputTokens(Number(e.target.value))}
-                      className="w-full px-3 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-[var(--text)] font-mono tabular-nums focus:outline-none focus:border-[var(--accent)]"
+                      className="w-full px-3 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-[var(--text)] font-mono tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40 focus:border-[var(--accent)] transition-colors"
                     />
                   </div>
 
-                  <div className="space-y-1">
-                    <label className="font-medium text-[var(--muted)] flex items-center gap-1">
-                      <DollarSign className="w-3.5 h-3.5 text-amber-500" />
+                  <div className="space-y-1.5">
+                    <label htmlFor="admin-daily-spend-cap" className="font-medium text-[var(--muted)] flex items-center gap-1">
+                      <DollarSign className="w-3.5 h-3.5 text-amber-500" aria-hidden="true" />
                       <span>Daily Paid Spend Cap (USD)</span>
                     </label>
                     <input
+                      id="admin-daily-spend-cap"
                       type="number"
                       min={0}
                       max={500}
                       step={0.5}
                       value={dailySpendCapUsd}
                       onChange={(e) => setDailySpendCapUsd(Number(e.target.value))}
-                      className="w-full px-3 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-[var(--text)] font-mono tabular-nums focus:outline-none focus:border-[var(--accent)]"
+                      className="w-full px-3 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-[var(--text)] font-mono tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40 focus:border-[var(--accent)] transition-colors"
                     />
                   </div>
                 </div>
@@ -416,10 +457,10 @@ export const AdminModelsModal: React.FC<AdminModelsModalProps> = ({
                 {/* Server-enforced Free Models Only toggle */}
                 <div className="flex items-center justify-between gap-3 py-2.5 border-t border-[var(--border)]">
                   <div>
-                    <div className="text-xs font-medium text-[var(--text)]">
+                    <div id="admin-enforce-free-label" className="text-xs font-medium text-[var(--text)]">
                       Enforce Free Models Only (Server-Wide)
                     </div>
-                    <div className="text-[11px] text-[var(--muted)]">
+                    <div id="admin-enforce-free-desc" className="text-[11px] text-[var(--muted)]">
                       Rejects any paid or price-unverified model at the API level and hides them from selectors.
                     </div>
                   </div>
@@ -427,8 +468,10 @@ export const AdminModelsModal: React.FC<AdminModelsModalProps> = ({
                     type="button"
                     role="switch"
                     aria-checked={enforceFreeModelsOnly}
+                    aria-labelledby="admin-enforce-free-label"
+                    aria-describedby="admin-enforce-free-desc"
                     onClick={() => setEnforceFreeModelsOnly(!enforceFreeModelsOnly)}
-                    className={`w-11 h-6 rounded-full transition-colors p-0.5 cursor-pointer shrink-0 ${
+                    className={`w-11 h-6 rounded-full transition-colors p-0.5 cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg)] ${
                       enforceFreeModelsOnly ? 'bg-[var(--accent)]' : 'bg-slate-300 dark:bg-slate-700'
                     }`}
                   >
@@ -447,7 +490,8 @@ export const AdminModelsModal: React.FC<AdminModelsModalProps> = ({
                   <button
                     type="submit"
                     disabled={isSavingSettings}
-                    className="px-4 py-2 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white font-semibold text-xs transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
+                    aria-busy={isSavingSettings}
+                    className="px-4 py-2 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white font-semibold text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg)] transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap shrink-0"
                   >
                     {isSavingSettings ? 'Saving...' : 'Save Settings'}
                   </button>
@@ -458,103 +502,136 @@ export const AdminModelsModal: React.FC<AdminModelsModalProps> = ({
               <div className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2 text-xs font-semibold">
-                    <Cpu className="w-4 h-4 text-[var(--accent)]" />
+                    <Cpu className="w-4 h-4 text-[var(--accent)]" aria-hidden="true" />
                     <span className="tabular-nums">Provider Models ({catalogue.models.length})</span>
                   </div>
-                  <div className="flex items-center gap-1 rounded-xl bg-[var(--bg)] p-1 border border-[var(--border)] text-[11px]">
+                  <div
+                    role="tablist"
+                    aria-label="Filter models by review status"
+                    className="flex flex-wrap items-center gap-1 rounded-xl bg-[var(--bg)] p-1 border border-[var(--border)] text-[11px]"
+                  >
                     {(['all', 'approved', 'needs_review', 'disabled'] as const).map((tab) => (
                       <button
                         key={tab}
                         type="button"
+                        role="tab"
+                        aria-selected={statusFilter === tab}
                         onClick={() => setStatusFilter(tab)}
-                        className={`px-2.5 py-1 rounded-lg font-medium capitalize transition-colors cursor-pointer whitespace-nowrap ${
+                        className={`px-2.5 py-1 rounded-lg font-medium capitalize transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
                           statusFilter === tab
                             ? 'bg-[var(--surface)] text-[var(--text)] shadow-2xs border border-[var(--border)]'
                             : 'text-[var(--muted)] hover:text-[var(--text)]'
                         }`}
                       >
-                        {tab.replace('_', ' ')}
+                        {tab.replace('_', ' ')} ({statusCounts[tab]})
                       </button>
                     ))}
                   </div>
                 </div>
 
-                <div className="divide-y divide-[var(--border)] border border-[var(--border)] rounded-xl bg-[var(--bg)]">
-                  {filteredModels.map((m) => {
-                    const isDefault = m.id === catalogue.defaultModelId;
-                    const isBusy = busyModelId === m.id;
-                    return (
-                      <div
-                        key={m.id}
-                        className="p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                      >
-                        <div className="min-w-0 space-y-1">
-                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
-                            <span className="font-semibold text-sm text-[var(--text)]">
-                              {m.name}
-                            </span>
-                            {isDefault && (
-                              <span className="font-semibold text-[var(--accent)]">
-                                · Default
+                <div
+                  role="tabpanel"
+                  aria-label={`${statusFilter.replace('_', ' ')} models`}
+                  className="divide-y divide-[var(--border)] border border-[var(--border)] rounded-xl bg-[var(--bg)] overflow-hidden"
+                >
+                  {filteredModels.length === 0 ? (
+                    <div className="py-8 px-4 text-center space-y-2">
+                      <p className="text-xs text-[var(--muted)]">
+                        No models currently match the &ldquo;{statusFilter.replace('_', ' ')}&rdquo; filter.
+                      </p>
+                      {statusFilter !== 'all' && (
+                        <button
+                          type="button"
+                          onClick={() => setStatusFilter('all')}
+                          className="px-3 py-1.5 rounded-lg bg-[var(--surface)] hover:bg-[var(--surface-elevated)] border border-[var(--border)] text-xs font-medium text-[var(--text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] cursor-pointer transition-colors"
+                        >
+                          Show all models
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    filteredModels.map((m) => {
+                      const isDefault = m.id === catalogue.defaultModelId;
+                      const isBusy = busyModelId === m.id;
+                      return (
+                        <div
+                          key={m.id}
+                          className="p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-[var(--surface)]/45 transition-colors"
+                        >
+                          <div className="min-w-0 space-y-1">
+                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
+                              <span className="font-semibold text-sm text-[var(--text)]">
+                                {m.name}
                               </span>
+                              {isDefault && (
+                                <span className="font-semibold text-[var(--accent)]">
+                                  · Default
+                                </span>
+                              )}
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--muted)]">
+                              <code className="font-mono text-[var(--text)]/80 break-all">{m.id}</code>
+                              <span aria-hidden="true">·</span>
+                              <span className="capitalize">{m.provider}</span>
+                              <span aria-hidden="true">·</span>
+                              <span className={m.pricingTier === 'free' ? 'text-[var(--success)] font-medium' : 'text-amber-600 dark:text-amber-300 font-medium'}>
+                                {getPricingText(m.pricingTier)}
+                              </span>
+                              <span aria-hidden="true">·</span>
+                              <span className={`font-medium capitalize ${getStatusClass(m.status)}`}>
+                                {m.status.replace('_', ' ')}
+                              </span>
+                            </div>
+
+                            <p className="text-[11px] text-[var(--muted)] leading-relaxed">
+                              {m.description} — {m.pricingNote}
+                            </p>
+                          </div>
+
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {m.status !== 'approved' && (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                aria-busy={isBusy}
+                                aria-label={`Approve ${m.name}`}
+                                onClick={() => handleUpdateModelStatus(m.id, 'approved')}
+                                className="px-3 py-1.5 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white font-semibold text-[11px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
+                              >
+                                Approve
+                              </button>
+                            )}
+                            {m.status !== 'needs_review' && !isDefault && (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                aria-busy={isBusy}
+                                aria-label={`Mark ${m.name} for review`}
+                                onClick={() => handleUpdateModelStatus(m.id, 'needs_review')}
+                                className="px-3 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-700 dark:text-amber-300 font-medium text-[11px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
+                              >
+                                Mark Review
+                              </button>
+                            )}
+                            {m.status !== 'disabled' && !isDefault && (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                aria-busy={isBusy}
+                                aria-label={`Disable ${m.name}`}
+                                onClick={() => handleUpdateModelStatus(m.id, 'disabled')}
+                                className="px-3 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-[var(--danger)] font-medium text-[11px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--danger)] transition-colors flex items-center gap-1 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
+                              >
+                                <Ban className="w-3 h-3" aria-hidden="true" />
+                                <span>Disable</span>
+                              </button>
                             )}
                           </div>
-
-                          <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--muted)]">
-                            <code className="font-mono text-[var(--text)]/80">{m.id}</code>
-                            <span aria-hidden="true">·</span>
-                            <span className="capitalize">{m.provider}</span>
-                            <span aria-hidden="true">·</span>
-                            <span className={m.pricingTier === 'free' ? 'text-[var(--success)] font-medium' : 'text-amber-600 dark:text-amber-300 font-medium'}>
-                              {getPricingText(m.pricingTier)}
-                            </span>
-                            <span aria-hidden="true">·</span>
-                            <span className={`font-medium capitalize ${getStatusClass(m.status)}`}>
-                              {m.status.replace('_', ' ')}
-                            </span>
-                          </div>
-
-                          <p className="text-[11px] text-[var(--muted)] leading-relaxed">
-                            {m.description} — {m.pricingNote}
-                          </p>
                         </div>
-
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          {m.status !== 'approved' && (
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              onClick={() => handleUpdateModelStatus(m.id, 'approved')}
-                              className="px-3 py-1.5 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white font-semibold text-[11px] transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
-                            >
-                              Approve
-                            </button>
-                          )}
-                          {m.status !== 'needs_review' && !isDefault && (
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              onClick={() => handleUpdateModelStatus(m.id, 'needs_review')}
-                              className="px-3 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-700 dark:text-amber-300 font-medium text-[11px] transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
-                            >
-                              Mark Review
-                            </button>
-                          )}
-                          {m.status !== 'disabled' && !isDefault && (
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              onClick={() => handleUpdateModelStatus(m.id, 'disabled')}
-                              className="px-3 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-[var(--danger)] font-medium text-[11px] transition-colors flex items-center gap-1 cursor-pointer disabled:opacity-50 whitespace-nowrap"
-                            >
-                              <Ban className="w-3 h-3" />
-                              <span>Disable</span>
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
+                      );
+                    })
+                  )}
                 </div>
               </div>
             </>

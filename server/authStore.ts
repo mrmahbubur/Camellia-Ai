@@ -422,13 +422,138 @@ export function getUserByToken(token: string): Omit<UserRecord, 'passwordHash' |
   return safeUser;
 }
 
-export function updateUserData(userId: string, data: any): boolean {
+const CONTROL_CHARS_REGEX = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g;
+
+function sanitizeSyncText(value: unknown, maxLen: number): string {
+  if (typeof value !== 'string') return '';
+  return value.replace(CONTROL_CHARS_REGEX, '').slice(0, maxLen);
+}
+
+function sanitizeSyncHttpUri(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.replace(CONTROL_CHARS_REGEX, '').trim().slice(0, 2048);
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.toString();
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function sanitizeSavedUserData(raw: unknown): NonNullable<UserRecord['savedData']> {
+  const input = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
+  const clean: NonNullable<UserRecord['savedData']> = {};
+
+  if (typeof input.notes === 'string') {
+    clean.notes = sanitizeSyncText(input.notes, 10000);
+  }
+  if (input.themePreference === 'dark' || input.themePreference === 'light') {
+    clean.themePreference = input.themePreference;
+  }
+  if (typeof input.chatSessionCount === 'number' && Number.isFinite(input.chatSessionCount)) {
+    clean.chatSessionCount = Math.min(10000, Math.max(0, Math.floor(input.chatSessionCount)));
+  }
+
+  if (Array.isArray(input.savedChats)) {
+    const now = new Date().toISOString();
+    clean.savedChats = input.savedChats
+      .filter((s): s is Record<string, unknown> => Boolean(s && typeof s === 'object' && !Array.isArray(s)))
+      .slice(0, 30)
+      .map((s) => {
+        const createdAt =
+          typeof s.createdAt === 'string' && !Number.isNaN(Date.parse(s.createdAt))
+            ? s.createdAt.slice(0, 64)
+            : now;
+        const updatedAt =
+          typeof s.updatedAt === 'string' && !Number.isNaN(Date.parse(s.updatedAt))
+            ? s.updatedAt.slice(0, 64)
+            : createdAt;
+
+        const rawMessages = Array.isArray(s.messages) ? s.messages : [];
+        const messages = rawMessages
+          .filter((m): m is Record<string, unknown> => Boolean(m && typeof m === 'object' && !Array.isArray(m)))
+          .slice(-150)
+          .map((m) => {
+            const role = m.role === 'user' || m.role === 'assistant' ? m.role : 'assistant';
+            const cleanSources = Array.isArray(m.sources)
+              ? m.sources
+                  .filter((src): src is Record<string, unknown> => Boolean(src && typeof src === 'object' && !Array.isArray(src)))
+                  .slice(0, 30)
+                  .map((src) => {
+                    const safeUri = sanitizeSyncHttpUri(src.uri);
+                    if (!safeUri) return null;
+                    return {
+                      index: typeof src.index === 'number' && Number.isFinite(src.index) ? Math.max(0, Math.min(100, Math.floor(src.index))) : 0,
+                      title: sanitizeSyncText(src.title, 300).trim(),
+                      uri: safeUri,
+                      domain: sanitizeSyncText(src.domain, 255).trim(),
+                      ...(typeof src.snippet === 'string' ? { snippet: sanitizeSyncText(src.snippet, 1000).trim() } : {}),
+                    };
+                  })
+                  .filter((src): src is NonNullable<typeof src> => src !== null)
+              : undefined;
+
+            const cleanQueries = Array.isArray(m.searchQueries)
+              ? m.searchQueries
+                  .filter((q): q is string => typeof q === 'string')
+                  .slice(0, 20)
+                  .map((q) => sanitizeSyncText(q, 300).trim())
+                  .filter(Boolean)
+              : undefined;
+
+            const providerUsed =
+              m.providerUsed === 'gemini' || m.providerUsed === 'anthropic' || m.providerUsed === 'openrouter'
+                ? m.providerUsed
+                : undefined;
+
+            const feedback = m.feedback === 'up' || m.feedback === 'down' ? m.feedback : undefined;
+
+            return {
+              id: sanitizeSyncText(m.id, 128).trim() || `msg_${crypto.randomBytes(6).toString('hex')}`,
+              role,
+              text: sanitizeSyncText(m.text, 64000),
+              timestamp:
+                typeof m.timestamp === 'string' && !Number.isNaN(Date.parse(m.timestamp))
+                  ? m.timestamp.slice(0, 64)
+                  : updatedAt,
+              ...(cleanSources && cleanSources.length > 0 ? { sources: cleanSources } : {}),
+              ...(cleanQueries && cleanQueries.length > 0 ? { searchQueries: cleanQueries } : {}),
+              ...(typeof m.modelUsed === 'string' ? { modelUsed: sanitizeSyncText(m.modelUsed, 160).trim() } : {}),
+              ...(typeof m.modelIdUsed === 'string' ? { modelIdUsed: sanitizeSyncText(m.modelIdUsed, 160).trim() } : {}),
+              ...(providerUsed ? { providerUsed } : {}),
+              ...(typeof m.switchedFrom === 'string' ? { switchedFrom: sanitizeSyncText(m.switchedFrom, 160).trim() } : {}),
+              ...(feedback ? { feedback } : {}),
+              ...(typeof m.error === 'boolean' ? { error: m.error } : {}),
+              ...(typeof m.errorText === 'string' ? { errorText: sanitizeSyncText(m.errorText, 1000).trim() } : {}),
+            };
+          });
+
+        return {
+          id: sanitizeSyncText(s.id, 128).trim() || `session_${crypto.randomBytes(6).toString('hex')}`,
+          title: sanitizeSyncText(s.title, 200).trim() || 'New conversation',
+          createdAt,
+          updatedAt,
+          ...(typeof s.model === 'string' ? { model: sanitizeSyncText(s.model, 160).trim() } : {}),
+          pinned: Boolean(s.pinned),
+          messages,
+        };
+      });
+  }
+
+  return clean;
+}
+
+export function updateUserData(userId: string, data: unknown): boolean {
   const users = loadUsers();
   if (!users[userId]) return false;
 
+  const cleanUpdate = sanitizeSavedUserData(data);
   users[userId].savedData = {
     ...users[userId].savedData,
-    ...data,
+    ...cleanUpdate,
   };
   saveUsers(users);
   return true;

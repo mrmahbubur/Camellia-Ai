@@ -72,7 +72,7 @@ def build_contents(req: ChatRequest) -> list[dict]:
 
 @app.get("/")
 def home():
-    return {"name": "Camellia", "creator": "M R S", "status": "running"}
+    return {"name": "Camellia AI", "creator": "M R S", "status": "running"}
 
 
 @app.get("/api/health")
@@ -151,7 +151,7 @@ def chat(req: ChatRequest):
                 max_output_tokens=8192,
             ),
         )
-        return {"name": "Camellia", "reply": response.text}
+        return {"name": "Camellia AI", "reply": response.text}
     except Exception:
         raise HTTPException(status_code=500, detail="Camellia is temporarily unavailable. Please try again.")
 
