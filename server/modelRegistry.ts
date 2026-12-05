@@ -153,6 +153,39 @@ function getDefaultCatalogue(): ModelCatalogueStore {
         status: 'approved',
         capabilities: { streaming: true, searchGrounding: false, thinking: false, multimodal: true },
       },
+      {
+        id: 'deepseek/deepseek-v3.2',
+        provider: 'openrouter',
+        name: 'DeepSeek: DeepSeek V3.2',
+        tag: 'OpenRouter · Paid',
+        description: 'DeepSeek V3.2 via OpenRouter (requires OPENROUTER_API_KEY & admin review).',
+        pricingTier: 'paid',
+        pricingNote: 'Paid OpenRouter usage',
+        status: 'needs_review',
+        capabilities: { streaming: true, searchGrounding: false, thinking: false, multimodal: false },
+      },
+      {
+        id: 'mistralai/voxtral-small-24b-2507',
+        provider: 'openrouter',
+        name: 'Mistral: Voxtral Small 24B 2507',
+        tag: 'OpenRouter · Paid',
+        description: 'Mistral Voxtral Small 24B 2507 via OpenRouter (requires OPENROUTER_API_KEY & admin review).',
+        pricingTier: 'paid',
+        pricingNote: 'Paid OpenRouter usage',
+        status: 'needs_review',
+        capabilities: { streaming: true, searchGrounding: false, thinking: false, multimodal: true },
+      },
+      {
+        id: 'qwen/qwen3-vl-8b-instruct',
+        provider: 'openrouter',
+        name: 'Qwen: Qwen3 VL 8B Instruct',
+        tag: 'OpenRouter · Paid',
+        description: 'Qwen3 VL 8B Instruct multimodal vision-language model via OpenRouter (requires OPENROUTER_API_KEY & admin review).',
+        pricingTier: 'paid',
+        pricingNote: 'Paid OpenRouter usage',
+        status: 'needs_review',
+        capabilities: { streaming: true, searchGrounding: false, thinking: false, multimodal: true },
+      },
     ],
   };
 }
@@ -215,6 +248,14 @@ export function loadCatalogue(): ModelCatalogueStore {
       openRouterFreeEntry.status = 'approved';
       openRouterFreeEntry.capabilities.multimodal = true;
       dirty = true;
+    }
+    const existingIds = new Set(store.models.map((m) => m.id));
+    for (const defaultModel of base.models) {
+      if (!existingIds.has(defaultModel.id)) {
+        store.models.push(defaultModel);
+        existingIds.add(defaultModel.id);
+        dirty = true;
+      }
     }
     if (dirty) {
       saveCatalogue(store);
