@@ -39,24 +39,24 @@ export class ErrorBoundary extends React.Component<
   render() {
     if (this.state.hasError) {
       return (
-        <div className="min-h-screen w-full flex items-center justify-center p-6 bg-[#080C14] text-slate-100 font-sans">
-          <div className="max-w-md w-full rounded-2xl border border-white/12 bg-[#0E1522] p-6 space-y-4 shadow-xl">
+        <div className="min-h-screen w-full flex items-center justify-center p-6 bg-[var(--bg)] text-[var(--text)] font-sans">
+          <div className="max-w-md w-full rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 space-y-4 shadow-xl">
             <h1 className="text-lg font-bold tracking-tight">Something went wrong</h1>
-            <p className="text-sm text-slate-400 leading-relaxed">
+            <p className="text-sm text-[var(--muted)] leading-relaxed">
               Camellia AI encountered an unexpected client error ({this.state.message}). You can reload cleanly below.
             </p>
             <div className="flex items-center gap-2 pt-1">
               <button
                 type="button"
                 onClick={() => window.location.reload()}
-                className="px-4 py-2 rounded-xl bg-teal-500 hover:bg-teal-400 text-slate-950 text-xs font-semibold transition-colors cursor-pointer"
+                className="px-4 py-2 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-semibold transition-colors cursor-pointer"
               >
                 Reload App
               </button>
               <button
                 type="button"
                 onClick={this.handleResetAndReload}
-                className="px-4 py-2 rounded-xl border border-white/12 hover:bg-white/8 text-slate-200 text-xs font-medium transition-colors cursor-pointer"
+                className="px-4 py-2 rounded-xl border border-[var(--border)] hover:bg-[var(--surface-elevated)] text-[var(--text)] text-xs font-medium transition-colors cursor-pointer"
               >
                 Reset Cache & Reload
               </button>

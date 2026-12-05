@@ -547,29 +547,38 @@ export function App() {
         credentials: 'include',
         body: JSON.stringify({
           savedChats: listToSync.slice(0, 30).map((s) => ({
-            id: s.id,
-            title: s.title,
-            createdAt: s.createdAt,
-            updatedAt: s.updatedAt,
-            model: s.model,
-            pinned: s.pinned,
-            messages: s.messages.map((m) => ({
-              id: m.id,
-              role: m.role,
-              text: m.text,
-              timestamp: m.timestamp,
-              sources: m.sources,
-              searchQueries: m.searchQueries,
-              modelUsed: m.modelUsed,
-              modelIdUsed: m.modelIdUsed,
-              providerUsed: m.providerUsed,
-              switchedFrom: m.switchedFrom,
-              feedback: m.feedback
-            }))
+            id: s.id.slice(0, 128),
+            title: (s.title || 'New conversation').slice(0, 200),
+            createdAt: s.createdAt.slice(0, 64),
+            updatedAt: s.updatedAt.slice(0, 64),
+            model: s.model ? s.model.slice(0, 160) : undefined,
+            pinned: Boolean(s.pinned),
+            messages: s.messages
+              .filter((m) => !m.isStreaming)
+              .slice(-150)
+              .map((m) => ({
+                id: m.id.slice(0, 128),
+                role: m.role,
+                text: (m.text || '').slice(0, 64000),
+                timestamp: m.timestamp.slice(0, 64),
+                sources: m.sources?.slice(0, 30).map((src) => ({
+                  index: src.index,
+                  title: (src.title || '').slice(0, 300),
+                  uri: (src.uri || '').slice(0, 2048),
+                  domain: (src.domain || '').slice(0, 255),
+                  ...(src.snippet ? { snippet: src.snippet.slice(0, 1000) } : {}),
+                })),
+                searchQueries: m.searchQueries?.slice(0, 20).map((q) => q.slice(0, 300)),
+                modelUsed: m.modelUsed ? m.modelUsed.slice(0, 160) : undefined,
+                modelIdUsed: m.modelIdUsed ? m.modelIdUsed.slice(0, 160) : undefined,
+                providerUsed: m.providerUsed,
+                switchedFrom: m.switchedFrom ? m.switchedFrom.slice(0, 160) : undefined,
+                feedback: m.feedback === 'up' || m.feedback === 'down' ? m.feedback : undefined,
+              })),
           })),
-          chatSessionCount: listToSync.length,
-          themePreference: settings.theme
-        })
+          chatSessionCount: Math.min(10000, listToSync.length),
+          themePreference: settings.theme,
+        }),
       });
       if (res.status === 401) {
         handleSessionExpired();
@@ -686,8 +695,9 @@ export function App() {
       })
     );
 
+    const requestController = new AbortController();
     setIsStreaming(true);
-    abortControllerRef.current = new AbortController();
+    abortControllerRef.current = requestController;
 
     const validHistory = baseMessages.filter(
       (m) => !m.error && (m.text.trim() || (m.attachments && m.attachments.length > 0))
@@ -715,7 +725,7 @@ export function App() {
       const response = await fetch(getApiUrl('/api/chat/stream'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        signal: abortControllerRef.current.signal,
+        signal: requestController.signal,
         body: JSON.stringify({
           message: text,
           history: historyPayload,
@@ -872,9 +882,9 @@ export function App() {
         throw new Error(streamErrorMsg);
       }
 
-      let finalizedSessions: ChatSession[] = [];
-      setSessions((prev) => {
-        finalizedSessions = prev.map((s) => {
+      const nowIso = new Date().toISOString();
+      const applyFinalizedMessage = (list: ChatSession[]): ChatSession[] =>
+        list.map((s) => {
           if (s.id !== targetSessionId) return s;
           return {
             ...s,
@@ -889,18 +899,20 @@ export function App() {
                     providerUsed: resolvedProviderUsed,
                     switchedFrom: resolvedSwitchedFrom,
                     sources: collectedSources.length > 0 ? collectedSources : undefined,
-                    searchQueries: collectedQueries.length > 0 ? collectedQueries : undefined
+                    searchQueries: collectedQueries.length > 0 ? collectedQueries : undefined,
                   }
                 : m
             ),
-            updatedAt: new Date().toISOString()
+            updatedAt: nowIso,
           };
         });
-        return finalizedSessions;
-      });
+
+      const finalizedSessions = applyFinalizedMessage(sessionsRef.current);
+      sessionsRef.current = finalizedSessions;
+      setSessions((prev) => applyFinalizedMessage(prev));
 
       if (currentUser && finalizedSessions.length > 0) {
-        syncChatsToServer(finalizedSessions);
+        void syncChatsToServer(finalizedSessions);
       }
     } catch (err: any) {
       if (wakeTimer) clearTimeout(wakeTimer);
@@ -935,8 +947,10 @@ export function App() {
     } finally {
       if (wakeTimer) clearTimeout(wakeTimer);
       setIsServerWaking(false);
-      setIsStreaming(false);
-      abortControllerRef.current = null;
+      if (abortControllerRef.current === requestController) {
+        setIsStreaming(false);
+        abortControllerRef.current = null;
+      }
     }
   };
 

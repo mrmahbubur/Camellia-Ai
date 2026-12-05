@@ -33,7 +33,7 @@ export const PaidModelConfirmModal: React.FC<PaidModelConfirmModalProps> = ({
       aria-modal="true"
       aria-labelledby="paid-confirm-title"
     >
-      <div className="w-full max-w-md rounded-2xl bg-white dark:bg-[#0E1522] border border-slate-200 dark:border-white/12 shadow-2xl p-5 sm:p-6 space-y-4 text-slate-900 dark:text-slate-100">
+      <div className="w-full max-w-md rounded-2xl bg-[var(--surface)] border border-[var(--border)] shadow-2xl p-5 sm:p-6 space-y-4 text-[var(--text)]">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <div className="p-2 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-600 dark:text-amber-300 shrink-0">
@@ -43,7 +43,7 @@ export const PaidModelConfirmModal: React.FC<PaidModelConfirmModalProps> = ({
               <h2 id="paid-confirm-title" className="text-base font-semibold tracking-tight">
                 Confirm paid model request
               </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
+              <p className="text-xs text-[var(--muted)]">
                 {model.name} · {model.provider} · {tierLabel}
               </p>
             </div>
@@ -53,18 +53,18 @@ export const PaidModelConfirmModal: React.FC<PaidModelConfirmModalProps> = ({
             type="button"
             onClick={onCancel}
             aria-label="Cancel paid model request"
-            className="p-2 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/10 transition-colors cursor-pointer"
+            className="p-2 rounded-lg text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--surface-elevated)] transition-colors cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed space-y-2 border-y border-slate-200 dark:border-white/10 py-3.5">
+        <div className="text-xs sm:text-sm text-[var(--text)]/90 leading-relaxed space-y-2 border-y border-[var(--border)] py-3.5">
           <p>
-            This request will be processed by <strong className="text-slate-900 dark:text-white capitalize">{model.provider}</strong>{' '}
-            using <strong className="text-slate-900 dark:text-white">{model.name}</strong> ({model.pricingNote}).
+            This request will be processed by <strong className="text-[var(--text)] capitalize">{model.provider}</strong>{' '}
+            using <strong className="text-[var(--text)]">{model.name}</strong> ({model.pricingNote}).
           </p>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
+          <p className="text-xs text-[var(--muted)]">
             API usage may incur charges to the app owner account. Camellia never silently routes free selections to paid models.
           </p>
         </div>
@@ -73,7 +73,7 @@ export const PaidModelConfirmModal: React.FC<PaidModelConfirmModalProps> = ({
           <button
             type="button"
             onClick={onCancel}
-            className="px-4 py-2 rounded-xl text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10 transition-colors cursor-pointer whitespace-nowrap"
+            className="px-4 py-2 rounded-xl text-xs font-medium text-[var(--muted)] hover:bg-[var(--surface-elevated)] transition-colors cursor-pointer whitespace-nowrap"
           >
             Cancel
           </button>
@@ -82,7 +82,7 @@ export const PaidModelConfirmModal: React.FC<PaidModelConfirmModalProps> = ({
             <button
               type="button"
               onClick={onSwitchToFree}
-              className="px-4 py-2 rounded-xl text-xs font-medium border border-teal-500/30 text-teal-700 dark:text-teal-300 hover:bg-teal-500/10 transition-colors flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+              className="px-4 py-2 rounded-xl text-xs font-medium border border-[var(--accent)]/30 text-[var(--accent)] hover:bg-[var(--accent-soft)] transition-colors flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
               <ShieldCheck className="w-3.5 h-3.5" />
               <span>Use Free Model</span>
@@ -92,7 +92,7 @@ export const PaidModelConfirmModal: React.FC<PaidModelConfirmModalProps> = ({
           <button
             type="button"
             onClick={onConfirm}
-            className="px-4 py-2 rounded-xl text-xs font-semibold bg-teal-500 hover:bg-teal-400 text-slate-950 transition-colors flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+            className="px-4 py-2 rounded-xl text-xs font-semibold bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white transition-colors flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
           >
             <span>Continue &amp; Send</span>
             <ArrowRight className="w-3.5 h-3.5" />

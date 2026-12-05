@@ -90,7 +90,13 @@ app.use(
     contentSecurityPolicy: {
       directives: {
         defaultSrc: ["'self'"],
-        scriptSrc: ["'self'", "'unsafe-inline'", 'blob:'],
+        scriptSrc: [
+          "'self'",
+          "'unsafe-inline'",
+          'blob:',
+          'https://www.googletagmanager.com',
+          'https://www.google-analytics.com',
+        ],
         styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com', 'https://cdn.jsdelivr.net'],
         fontSrc: ["'self'", 'https://fonts.gstatic.com', 'https://cdn.jsdelivr.net', 'data:'],
         imgSrc: ["'self'", 'data:', 'blob:', 'https:'],
@@ -418,7 +424,7 @@ app.get('/api/voice/config', (_req: Request, res: Response) => {
   res.json({
     voice: {
       provider: 'Camellia Voice Engine',
-      name: 'Claude AI Female Voice',
+      name: 'Camellia Natural Female Voice',
       gender: 'female',
       preferredLang: 'en-US',
       rate: 1.0,
@@ -702,6 +708,7 @@ async function handleChatStreamRequest(req: Request, res: Response) {
           callbacks: {
             isConnected: () => isConnected,
             onText: (chunkText) => {
+              if (!isConnected || res.writableEnded) return;
               streamedAnyText = true;
               res.write(`data: ${JSON.stringify({ text: chunkText })}\n\n`);
             },
@@ -719,7 +726,7 @@ async function handleChatStreamRequest(req: Request, res: Response) {
 
         if (streamedAnyText) {
           recordEstimatedSpend(currentModel.provider, currentModel.pricingTier, result.streamedChars);
-          if (isConnected) {
+          if (isConnected && !res.writableEnded) {
             const switchedFrom = idx > 0 ? candidateModels[0].name : undefined;
             res.write(
               `data: ${JSON.stringify({
@@ -745,7 +752,7 @@ async function handleChatStreamRequest(req: Request, res: Response) {
         const classified = classifyProviderError(err, currentModel.provider);
 
         if (streamedAnyText) {
-          if (isConnected) {
+          if (isConnected && !res.writableEnded) {
             res.write(`data: ${JSON.stringify({ error: classified.message, errorType: classified.errorType })}\n\n`);
             res.end();
           }
@@ -753,7 +760,7 @@ async function handleChatStreamRequest(req: Request, res: Response) {
         }
 
         if (classified.errorType === 'auth' || classified.errorType === 'blocked') {
-          if (isConnected) {
+          if (isConnected && !res.writableEnded) {
             res.write(`data: ${JSON.stringify({ error: classified.message, errorType: classified.errorType })}\n\n`);
             res.end();
           }
@@ -776,7 +783,7 @@ async function handleChatStreamRequest(req: Request, res: Response) {
   if (lastError) {
     console.error('[CHAT STREAM TERMINAL FAILURE]', lastError?.message || lastError);
   }
-  if (isConnected) {
+  if (isConnected && !res.writableEnded) {
     const classified = classifyProviderError(lastError, lastProvider);
     res.write(`data: ${JSON.stringify({ error: classified.message, errorType: classified.errorType })}\n\n`);
     res.end();
@@ -794,6 +801,11 @@ app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
   res.status(status).json({
     error: status === 413 ? 'Uploaded payload exceeds the maximum allowed size.' : 'Unable to process request right now.',
   });
+});
+
+// Return structured JSON 404 for unmatched API endpoints instead of serving SPA HTML
+app.use('/api', (_req: Request, res: Response) => {
+  res.status(404).json({ success: false, error: 'API endpoint not found.' });
 });
 
 // Server Startup with Vite integration

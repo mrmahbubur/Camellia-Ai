@@ -66,7 +66,7 @@ const CodeBlock: React.FC<CodeBlockProps> = ({ language, rawCode, children }) =>
         <button
           type="button"
           onClick={handleCopy}
-          className="flex items-center gap-1.5 px-2.5 py-1 rounded-md hover:bg-neutral-700/50 hover:text-white transition-colors cursor-pointer text-[11px] font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/60"
+          className="flex items-center gap-1.5 px-2.5 py-1 rounded-md hover:bg-neutral-700/50 hover:text-white transition-colors cursor-pointer text-[11px] font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/60"
           title="Copy code to clipboard"
         >
           {copied ? (
@@ -216,7 +216,7 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content }) =
             );
           },
           hr() {
-            return <hr className="my-4 border-neutral-200 dark:border-neutral-800" />;
+            return <hr className="my-4 border-[var(--border)]" />;
           }
         }}
       >

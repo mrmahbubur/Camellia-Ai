@@ -222,11 +222,11 @@ export const AdminModelsModal: React.FC<AdminModelsModalProps> = ({
   const getStatusClass = (status: ModelReviewStatus) => {
     switch (status) {
       case 'approved':
-        return 'text-teal-700 dark:text-teal-300';
+        return 'text-[var(--success)]';
       case 'needs_review':
-        return 'text-amber-700 dark:text-amber-300';
+        return 'text-amber-600 dark:text-amber-300';
       default:
-        return 'text-rose-700 dark:text-rose-300';
+        return 'text-[var(--danger)]';
     }
   };
 
@@ -238,22 +238,25 @@ export const AdminModelsModal: React.FC<AdminModelsModalProps> = ({
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Model Catalogue Governance"
       className={`fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/65 ${
         is3DView ? '' : 'backdrop-blur-xs'
       }`}
     >
-      <div className="w-full max-w-3xl rounded-2xl bg-white dark:bg-[#0E1522] border border-slate-200 dark:border-white/12 shadow-2xl text-slate-900 dark:text-slate-100 overflow-hidden flex flex-col max-h-[92dvh]">
+      <div className="w-full max-w-3xl rounded-2xl bg-[var(--surface)] border border-[var(--border)] shadow-2xl text-[var(--text)] overflow-hidden flex flex-col max-h-[92dvh]">
         {/* Header */}
-        <div className="px-5 py-4 border-b border-slate-200 dark:border-white/10 flex items-center justify-between bg-slate-50/90 dark:bg-[#0B111C] shrink-0">
+        <div className="px-5 py-4 border-b border-[var(--border)] flex items-center justify-between bg-[var(--surface-elevated)]/60 shrink-0">
           <div className="flex items-center gap-2.5">
-            <div className="p-2 rounded-xl bg-teal-500/15 border border-teal-500/30 text-teal-600 dark:text-teal-400">
+            <div className="p-2 rounded-xl bg-[var(--accent-soft)] border border-[var(--accent)]/30 text-[var(--accent)]">
               <SlidersHorizontal className="w-5 h-5" />
             </div>
             <div>
               <h2 className="font-semibold text-sm sm:text-base">
                 Model Catalogue Governance · Admin
               </h2>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              <p className="text-[11px] text-[var(--muted)]">
                 Refresh providers, review models, enforce free-only mode, and set spend limits without redeploying
               </p>
             </div>
@@ -263,7 +266,7 @@ export const AdminModelsModal: React.FC<AdminModelsModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close admin model catalogue"
-            className="p-2 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-white/10 transition-colors cursor-pointer"
+            className="p-2 rounded-lg text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--surface-elevated)] transition-colors cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -272,16 +275,16 @@ export const AdminModelsModal: React.FC<AdminModelsModalProps> = ({
         {/* Body */}
         <div className="p-5 overflow-y-auto space-y-5">
           {/* Provider Credential Status & Refresh Bar */}
-          <div className="flex flex-wrap items-center justify-between gap-3 py-3 border-b border-slate-200 dark:border-white/10">
-            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
-              <KeyRound className="w-3.5 h-3.5 text-teal-500 shrink-0" />
-              <span className="font-medium">Server Keys:</span>
+          <div className="flex flex-wrap items-center justify-between gap-3 py-3 border-b border-[var(--border)]">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--muted)]">
+              <KeyRound className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
+              <span className="font-medium text-[var(--text)]">Server Keys:</span>
               {(['gemini', 'anthropic', 'openrouter'] as ModelProvider[]).map((prov, i) => (
                 <React.Fragment key={prov}>
-                  {i > 0 && <span aria-hidden="true" className="text-slate-400">·</span>}
+                  {i > 0 && <span aria-hidden="true">·</span>}
                   <span className="capitalize">
                     {prov}:{' '}
-                    <span className={providers[prov] ? 'text-teal-600 dark:text-teal-400 font-medium' : 'text-slate-500 dark:text-slate-400'}>
+                    <span className={providers[prov] ? 'text-[var(--success)] font-medium' : 'text-[var(--muted)]'}>
                       {providers[prov] ? 'Configured' : 'Not set'}
                     </span>
                   </span>
@@ -293,7 +296,7 @@ export const AdminModelsModal: React.FC<AdminModelsModalProps> = ({
               type="button"
               onClick={handleRefreshFromProviders}
               disabled={isRefreshing || isLoading}
-              className="px-4 py-2 rounded-xl bg-teal-500 hover:bg-teal-400 text-slate-950 font-semibold text-xs transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
+              className="px-4 py-2 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white font-semibold text-xs transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
               <span>{isRefreshing ? 'Refreshing...' : 'Refresh Catalogue'}</span>
@@ -301,14 +304,14 @@ export const AdminModelsModal: React.FC<AdminModelsModalProps> = ({
           </div>
 
           {errorMsg && (
-            <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-700 dark:text-rose-300 text-xs flex items-start gap-2">
+            <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-[var(--danger)] text-xs flex items-start gap-2">
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
               <span>{errorMsg}</span>
             </div>
           )}
 
           {infoMsg && (
-            <div className="p-3 rounded-xl bg-teal-500/10 border border-teal-500/30 text-teal-700 dark:text-teal-300 text-xs flex items-start gap-2">
+            <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-[var(--success)] text-xs flex items-start gap-2">
               <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
               <div className="space-y-1">
                 <div>{infoMsg}</div>
@@ -320,7 +323,7 @@ export const AdminModelsModal: React.FC<AdminModelsModalProps> = ({
           )}
 
           {isLoading && !catalogue ? (
-            <div className="py-10 text-center text-xs text-slate-500 dark:text-slate-400">
+            <div className="py-10 text-center text-xs text-[var(--muted)]">
               Loading server model catalogue...
             </div>
           ) : catalogue ? (
@@ -328,16 +331,16 @@ export const AdminModelsModal: React.FC<AdminModelsModalProps> = ({
               {/* Dynamic Routing & Spend Governance Settings */}
               <form
                 onSubmit={handleSaveSettings}
-                className="p-4 rounded-xl bg-slate-50 dark:bg-[#0B111C] border border-slate-200 dark:border-white/10 space-y-4"
+                className="p-4 rounded-xl bg-[var(--bg)] border border-[var(--border)] space-y-4"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2 text-xs font-semibold">
-                    <ShieldCheck className="w-4 h-4 text-teal-500" />
+                    <ShieldCheck className="w-4 h-4 text-[var(--accent)]" />
                     <span>Default Routing &amp; Spend Controls</span>
                   </div>
-                  <span className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                  <span className="text-[11px] text-[var(--muted)] tabular-nums">
                     Spend today ({catalogue.spendDate}):{' '}
-                    <strong className="text-slate-900 dark:text-white font-mono">
+                    <strong className="text-[var(--text)] font-mono">
                       ${catalogue.estimatedSpendTodayUsd.toFixed(4)}
                     </strong>
                   </span>
@@ -345,13 +348,13 @@ export const AdminModelsModal: React.FC<AdminModelsModalProps> = ({
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                   <div className="space-y-1">
-                    <label className="font-medium text-slate-600 dark:text-slate-300 block">
+                    <label className="font-medium text-[var(--muted)] block">
                       Default Model (Approved)
                     </label>
                     <select
                       value={defaultModelId}
                       onChange={(e) => setDefaultModelId(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl bg-white dark:bg-[#080C14] border border-slate-200 dark:border-white/12 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-teal-500"
+                      className="w-full px-3 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-[var(--text)] focus:outline-none focus:border-[var(--accent)]"
                     >
                       {approvedModels.map((m) => (
                         <option key={m.id} value={m.id}>
@@ -362,13 +365,13 @@ export const AdminModelsModal: React.FC<AdminModelsModalProps> = ({
                   </div>
 
                   <div className="space-y-1">
-                    <label className="font-medium text-slate-600 dark:text-slate-300 block">
+                    <label className="font-medium text-[var(--muted)] block">
                       Safe Fallback Model (Free Tier Only)
                     </label>
                     <select
                       value={fallbackModelId}
                       onChange={(e) => setFallbackModelId(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl bg-white dark:bg-[#080C14] border border-slate-200 dark:border-white/12 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-teal-500"
+                      className="w-full px-3 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-[var(--text)] focus:outline-none focus:border-[var(--accent)]"
                     >
                       <option value="">No automatic fallback</option>
                       {approvedFreeModels.map((m) => (
@@ -380,7 +383,7 @@ export const AdminModelsModal: React.FC<AdminModelsModalProps> = ({
                   </div>
 
                   <div className="space-y-1">
-                    <label className="font-medium text-slate-600 dark:text-slate-300 block">
+                    <label className="font-medium text-[var(--muted)] block">
                       Max Output Tokens (256 – 16,384)
                     </label>
                     <input
@@ -389,12 +392,12 @@ export const AdminModelsModal: React.FC<AdminModelsModalProps> = ({
                       max={16384}
                       value={maxOutputTokens}
                       onChange={(e) => setMaxOutputTokens(Number(e.target.value))}
-                      className="w-full px-3 py-2 rounded-xl bg-white dark:bg-[#080C14] border border-slate-200 dark:border-white/12 text-slate-900 dark:text-slate-100 font-mono tabular-nums focus:outline-none focus:border-teal-500"
+                      className="w-full px-3 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-[var(--text)] font-mono tabular-nums focus:outline-none focus:border-[var(--accent)]"
                     />
                   </div>
 
                   <div className="space-y-1">
-                    <label className="font-medium text-slate-600 dark:text-slate-300 flex items-center gap-1">
+                    <label className="font-medium text-[var(--muted)] flex items-center gap-1">
                       <DollarSign className="w-3.5 h-3.5 text-amber-500" />
                       <span>Daily Paid Spend Cap (USD)</span>
                     </label>
@@ -405,18 +408,18 @@ export const AdminModelsModal: React.FC<AdminModelsModalProps> = ({
                       step={0.5}
                       value={dailySpendCapUsd}
                       onChange={(e) => setDailySpendCapUsd(Number(e.target.value))}
-                      className="w-full px-3 py-2 rounded-xl bg-white dark:bg-[#080C14] border border-slate-200 dark:border-white/12 text-slate-900 dark:text-slate-100 font-mono tabular-nums focus:outline-none focus:border-teal-500"
+                      className="w-full px-3 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)] text-[var(--text)] font-mono tabular-nums focus:outline-none focus:border-[var(--accent)]"
                     />
                   </div>
                 </div>
 
                 {/* Server-enforced Free Models Only toggle */}
-                <div className="flex items-center justify-between gap-3 py-2.5 border-t border-slate-200 dark:border-white/10">
+                <div className="flex items-center justify-between gap-3 py-2.5 border-t border-[var(--border)]">
                   <div>
-                    <div className="text-xs font-medium text-slate-800 dark:text-slate-100">
+                    <div className="text-xs font-medium text-[var(--text)]">
                       Enforce Free Models Only (Server-Wide)
                     </div>
-                    <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                    <div className="text-[11px] text-[var(--muted)]">
                       Rejects any paid or price-unverified model at the API level and hides them from selectors.
                     </div>
                   </div>
@@ -426,7 +429,7 @@ export const AdminModelsModal: React.FC<AdminModelsModalProps> = ({
                     aria-checked={enforceFreeModelsOnly}
                     onClick={() => setEnforceFreeModelsOnly(!enforceFreeModelsOnly)}
                     className={`w-11 h-6 rounded-full transition-colors p-0.5 cursor-pointer shrink-0 ${
-                      enforceFreeModelsOnly ? 'bg-teal-500' : 'bg-slate-300 dark:bg-slate-700'
+                      enforceFreeModelsOnly ? 'bg-[var(--accent)]' : 'bg-slate-300 dark:bg-slate-700'
                     }`}
                   >
                     <div
@@ -438,13 +441,13 @@ export const AdminModelsModal: React.FC<AdminModelsModalProps> = ({
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  <p className="text-[11px] text-[var(--muted)]">
                     Strict guard: Paid models are never used as silent fallbacks for free-tier requests.
                   </p>
                   <button
                     type="submit"
                     disabled={isSavingSettings}
-                    className="px-4 py-2 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-950 font-semibold text-xs hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
+                    className="px-4 py-2 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white font-semibold text-xs transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
                   >
                     {isSavingSettings ? 'Saving...' : 'Save Settings'}
                   </button>
@@ -455,10 +458,10 @@ export const AdminModelsModal: React.FC<AdminModelsModalProps> = ({
               <div className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2 text-xs font-semibold">
-                    <Cpu className="w-4 h-4 text-teal-500" />
+                    <Cpu className="w-4 h-4 text-[var(--accent)]" />
                     <span className="tabular-nums">Provider Models ({catalogue.models.length})</span>
                   </div>
-                  <div className="flex items-center gap-1 rounded-xl bg-slate-100 dark:bg-[#0B111C] p-1 border border-slate-200 dark:border-white/10 text-[11px]">
+                  <div className="flex items-center gap-1 rounded-xl bg-[var(--bg)] p-1 border border-[var(--border)] text-[11px]">
                     {(['all', 'approved', 'needs_review', 'disabled'] as const).map((tab) => (
                       <button
                         key={tab}
@@ -466,8 +469,8 @@ export const AdminModelsModal: React.FC<AdminModelsModalProps> = ({
                         onClick={() => setStatusFilter(tab)}
                         className={`px-2.5 py-1 rounded-lg font-medium capitalize transition-colors cursor-pointer whitespace-nowrap ${
                           statusFilter === tab
-                            ? 'bg-white dark:bg-[#182235] text-slate-900 dark:text-white shadow-2xs'
-                            : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                            ? 'bg-[var(--surface)] text-[var(--text)] shadow-2xs border border-[var(--border)]'
+                            : 'text-[var(--muted)] hover:text-[var(--text)]'
                         }`}
                       >
                         {tab.replace('_', ' ')}
@@ -476,7 +479,7 @@ export const AdminModelsModal: React.FC<AdminModelsModalProps> = ({
                   </div>
                 </div>
 
-                <div className="divide-y divide-slate-200 dark:divide-white/8 border border-slate-200 dark:border-white/10 rounded-xl bg-white dark:bg-[#0B111C]">
+                <div className="divide-y divide-[var(--border)] border border-[var(--border)] rounded-xl bg-[var(--bg)]">
                   {filteredModels.map((m) => {
                     const isDefault = m.id === catalogue.defaultModelId;
                     const isBusy = busyModelId === m.id;
@@ -487,22 +490,22 @@ export const AdminModelsModal: React.FC<AdminModelsModalProps> = ({
                       >
                         <div className="min-w-0 space-y-1">
                           <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
-                            <span className="font-semibold text-sm text-slate-900 dark:text-white">
+                            <span className="font-semibold text-sm text-[var(--text)]">
                               {m.name}
                             </span>
                             {isDefault && (
-                              <span className="font-semibold text-teal-600 dark:text-teal-400">
+                              <span className="font-semibold text-[var(--accent)]">
                                 · Default
                               </span>
                             )}
                           </div>
 
-                          <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
-                            <code className="font-mono text-slate-700 dark:text-slate-300">{m.id}</code>
+                          <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--muted)]">
+                            <code className="font-mono text-[var(--text)]/80">{m.id}</code>
                             <span aria-hidden="true">·</span>
                             <span className="capitalize">{m.provider}</span>
                             <span aria-hidden="true">·</span>
-                            <span className={m.pricingTier === 'free' ? 'text-teal-600 dark:text-teal-400 font-medium' : 'text-amber-600 dark:text-amber-300 font-medium'}>
+                            <span className={m.pricingTier === 'free' ? 'text-[var(--success)] font-medium' : 'text-amber-600 dark:text-amber-300 font-medium'}>
                               {getPricingText(m.pricingTier)}
                             </span>
                             <span aria-hidden="true">·</span>
@@ -511,7 +514,7 @@ export const AdminModelsModal: React.FC<AdminModelsModalProps> = ({
                             </span>
                           </div>
 
-                          <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                          <p className="text-[11px] text-[var(--muted)] leading-relaxed">
                             {m.description} — {m.pricingNote}
                           </p>
                         </div>
@@ -522,7 +525,7 @@ export const AdminModelsModal: React.FC<AdminModelsModalProps> = ({
                               type="button"
                               disabled={isBusy}
                               onClick={() => handleUpdateModelStatus(m.id, 'approved')}
-                              className="px-3 py-1.5 rounded-lg bg-teal-500 hover:bg-teal-400 text-slate-950 font-semibold text-[11px] transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                              className="px-3 py-1.5 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white font-semibold text-[11px] transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
                             >
                               Approve
                             </button>
@@ -542,7 +545,7 @@ export const AdminModelsModal: React.FC<AdminModelsModalProps> = ({
                               type="button"
                               disabled={isBusy}
                               onClick={() => handleUpdateModelStatus(m.id, 'disabled')}
-                              className="px-3 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-700 dark:text-rose-300 font-medium text-[11px] transition-colors flex items-center gap-1 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                              className="px-3 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-[var(--danger)] font-medium text-[11px] transition-colors flex items-center gap-1 cursor-pointer disabled:opacity-50 whitespace-nowrap"
                             >
                               <Ban className="w-3 h-3" />
                               <span>Disable</span>

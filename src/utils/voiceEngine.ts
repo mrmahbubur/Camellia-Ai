@@ -22,7 +22,7 @@ export interface BackendVoiceConfig {
 
 const DEFAULT_VOICE_CONFIG: BackendVoiceConfig = {
   provider: 'Camellia Voice Engine',
-  name: 'Claude AI Female Voice',
+  name: 'Camellia Natural Female Voice',
   gender: 'female',
   preferredLang: 'en-US',
   rate: 1.0,
