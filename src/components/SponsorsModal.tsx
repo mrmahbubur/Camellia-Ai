@@ -1,10 +1,12 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { X, ExternalLink, Search, Megaphone } from 'lucide-react';
 import {
   SPONSOR_LINKS,
   SPONSOR_CATEGORIES,
   SponsorCategory
 } from '../data/sponsors';
+import { trackAdClick } from '../utils/ads';
+import { trackAnalyticsEvent } from '../utils/analytics';
 
 interface SponsorsModalProps {
   isOpen: boolean;
@@ -36,6 +38,19 @@ export const SponsorsModal: React.FC<SponsorsModalProps> = ({
     });
   }, [selectedCategory, searchQuery]);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    trackAnalyticsEvent('sponsors_directory_opened', { total_slots: SPONSOR_LINKS.length });
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   return (
@@ -46,6 +61,9 @@ export const SponsorsModal: React.FC<SponsorsModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="sponsors-modal-title"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
       <div className="w-full max-w-3xl rounded-2xl bg-[var(--surface)] border border-[var(--border)] shadow-2xl flex flex-col max-h-[88dvh] text-[var(--text)]">
         {/* Header */}
@@ -160,7 +178,8 @@ export const SponsorsModal: React.FC<SponsorsModalProps> = ({
                   href={sponsor.url}
                   target="_blank"
                   rel="noopener noreferrer sponsored"
-                  className="group p-4 rounded-xl bg-[var(--bg)] hover:bg-[var(--surface-elevated)]/70 border border-[var(--border)] hover:border-[var(--accent)]/45 transition-colors flex flex-col justify-between gap-3"
+                  onClick={() => trackAdClick(sponsor, 'sponsors_directory')}
+                  className="group p-4 rounded-xl bg-[var(--bg)] hover:bg-[var(--surface-elevated)]/70 border border-[var(--border)] hover:border-[var(--accent)]/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] transition-colors flex flex-col justify-between gap-3"
                 >
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--muted)]">

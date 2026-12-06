@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Plus,
   Search,
@@ -22,6 +22,7 @@ import { ChatSession } from '../types/chat';
 import { AuthUser } from './AuthModal';
 import { CamelliaLogo } from './CamelliaLogo';
 import { SPONSOR_LINKS } from '../data/sponsors';
+import { getInitialSponsorIndex, trackAdImpression, trackAdClick } from '../utils/ads';
 
 interface SidebarProps {
   isOpen: boolean;
@@ -72,8 +73,25 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editTitle, setEditTitle] = useState('');
   const [confirmClearAll, setConfirmClearAll] = useState(false);
-  const [sponsorIndex, setSponsorIndex] = useState(0);
+  const [sponsorIndex, setSponsorIndex] = useState(() => getInitialSponsorIndex(SPONSOR_LINKS.length));
+  const [isSponsorPaused, setIsSponsorPaused] = useState(false);
   const activeSponsor = SPONSOR_LINKS[sponsorIndex % SPONSOR_LINKS.length];
+
+  useEffect(() => {
+    if (!isOpen || isSponsorPaused) return;
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        setSponsorIndex((prev) => (prev + 1) % SPONSOR_LINKS.length);
+      }
+    }, 30000);
+    return () => window.clearInterval(interval);
+  }, [isOpen, isSponsorPaused]);
+
+  useEffect(() => {
+    if (isOpen && activeSponsor) {
+      trackAdImpression(activeSponsor, 'sidebar_card');
+    }
+  }, [isOpen, activeSponsor]);
 
   const filteredSessions = sessions.filter(
     (s) =>
@@ -353,7 +371,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
 
         {/* Sponsored Partner Compact Placement */}
-        <div className="px-3 pt-2.5 pb-2 border-t border-[var(--border)] space-y-1.5">
+        <div
+          onMouseEnter={() => setIsSponsorPaused(true)}
+          onMouseLeave={() => setIsSponsorPaused(false)}
+          onFocus={() => setIsSponsorPaused(true)}
+          onBlur={() => setIsSponsorPaused(false)}
+          className="px-3 pt-2.5 pb-2 border-t border-[var(--border)] space-y-1.5"
+        >
           <div className="flex items-center justify-between text-[11px] text-[var(--muted)]">
             <span>Sponsored · {activeSponsor.category}</span>
             <div className="flex items-center gap-2 shrink-0">
@@ -380,6 +404,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             href={activeSponsor.url}
             target="_blank"
             rel="noopener noreferrer sponsored"
+            onClick={() => trackAdClick(activeSponsor, 'sidebar_card')}
             className="group block px-3 py-2 rounded-xl bg-[var(--surface-elevated)]/70 border border-[var(--border)] hover:border-[var(--accent)]/40 transition-colors"
           >
             <div className="flex items-center justify-between gap-2">

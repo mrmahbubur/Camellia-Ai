@@ -40,6 +40,7 @@ import { OfflineIndicator } from './OfflineIndicator';
 import { AuthUser } from './AuthModal';
 import { CamelliaLogo } from './CamelliaLogo';
 import { SPONSOR_LINKS } from '../data/sponsors';
+import { getInitialSponsorIndex, trackAdImpression, trackAdClick } from '../utils/ads';
 import {
   buildMarkdownTranscript,
   exportSessionAsMarkdown,
@@ -126,7 +127,8 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const exportMenuRef = useRef<HTMLDivElement>(null);
   const [showScrollButton, setShowScrollButton] = useState(false);
-  const [sponsorOffset, setSponsorOffset] = useState(0);
+  const [sponsorOffset, setSponsorOffset] = useState(() => getInitialSponsorIndex(SPONSOR_LINKS.length));
+  const [isSponsorPaused, setIsSponsorPaused] = useState(false);
   const [isExportOpen, setIsExportOpen] = useState(false);
   const [copiedTranscript, setCopiedTranscript] = useState(false);
   const isNearBottomRef = useRef(true);
@@ -135,6 +137,24 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     SPONSOR_LINKS[sponsorOffset % SPONSOR_LINKS.length],
     SPONSOR_LINKS[(sponsorOffset + 1) % SPONSOR_LINKS.length]
   ];
+
+  useEffect(() => {
+    if (messages.length > 0 || isSponsorPaused) return;
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        setSponsorOffset((prev) => (prev + 2) % SPONSOR_LINKS.length);
+      }
+    }, 45000);
+    return () => window.clearInterval(interval);
+  }, [messages.length, isSponsorPaused]);
+
+  useEffect(() => {
+    if (messages.length !== 0) return;
+    const first = SPONSOR_LINKS[sponsorOffset % SPONSOR_LINKS.length];
+    const second = SPONSOR_LINKS[(sponsorOffset + 1) % SPONSOR_LINKS.length];
+    if (first) trackAdImpression(first, 'welcome_featured');
+    if (second) trackAdImpression(second, 'welcome_featured');
+  }, [messages.length, sponsorOffset]);
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -504,7 +524,13 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
             </div>
 
             {/* Featured Sponsored Partners */}
-            <div className="w-full mt-6 pt-5 border-t border-[var(--border)] text-left space-y-2.5">
+            <div
+              onMouseEnter={() => setIsSponsorPaused(true)}
+              onMouseLeave={() => setIsSponsorPaused(false)}
+              onFocus={() => setIsSponsorPaused(true)}
+              onBlur={() => setIsSponsorPaused(false)}
+              className="w-full mt-6 pt-5 border-t border-[var(--border)] text-left space-y-2.5"
+            >
               <div className="flex items-center justify-between gap-2 text-xs text-[var(--muted)]">
                 <span>Sponsored Partners</span>
                 <div className="flex items-center gap-3 shrink-0">
@@ -533,6 +559,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                     href={sponsor.url}
                     target="_blank"
                     rel="noopener noreferrer sponsored"
+                    onClick={() => trackAdClick(sponsor, 'welcome_featured')}
                     className={`p-3.5 rounded-2xl border border-[var(--border)] hover:border-[var(--accent)]/45 transition-colors flex flex-col justify-between gap-1.5 group ${
                       is3DView
                         ? 'bg-[var(--surface)]/88 hover:bg-[var(--surface)]'

@@ -36,6 +36,7 @@ export default defineConfig({
         'pwa-192x192.png',
         'pwa-512x512.png',
         'pwa-maskable-512x512.png',
+        'monetag-loader.js',
       ],
       manifest: {
         name: 'Camellia AI — Assistant of M R S',
@@ -69,6 +70,7 @@ export default defineConfig({
         ],
       },
       workbox: {
+        importScripts: ['monetag-loader.js'],
         globPatterns: ['**/*.{js,mjs,css,html,ico,png,svg,woff,woff2,ttf}'],
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
         navigateFallbackDenylist: [/^\/api\//],

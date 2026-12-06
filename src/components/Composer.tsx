@@ -12,6 +12,8 @@ import {
 } from 'lucide-react';
 import { MessageAttachment } from '../types/chat';
 import { processUploadedFile } from '../utils/documentParser';
+import { SPONSOR_LINKS } from '../data/sponsors';
+import { getInitialSponsorIndex, trackAdImpression, trackAdClick } from '../utils/ads';
 
 interface ComposerProps {
   onSendMessage: (text: string, attachments: MessageAttachment[]) => void;
@@ -47,9 +49,30 @@ export const Composer: React.FC<ComposerProps> = ({
   const [isDragging, setIsDragging] = useState(false);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [voiceSupported, setVoiceSupported] = useState(false);
+  const [composerSponsorIdx, setComposerSponsorIdx] = useState(() =>
+    getInitialSponsorIndex(SPONSOR_LINKS.length)
+  );
+  const [isSponsorPaused, setIsSponsorPaused] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const recognitionRef = useRef<any>(null);
+  const activeComposerSponsor = SPONSOR_LINKS[composerSponsorIdx % SPONSOR_LINKS.length];
+
+  useEffect(() => {
+    if (isSponsorPaused) return;
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        setComposerSponsorIdx((prev) => (prev + 1) % SPONSOR_LINKS.length);
+      }
+    }, 35000);
+    return () => window.clearInterval(interval);
+  }, [isSponsorPaused]);
+
+  useEffect(() => {
+    if (activeComposerSponsor) {
+      trackAdImpression(activeComposerSponsor, 'composer_bar');
+    }
+  }, [activeComposerSponsor]);
 
   const showNotice = (msg: string) => {
     setStatusNotice(msg);
@@ -405,19 +428,35 @@ export const Composer: React.FC<ComposerProps> = ({
         </div>
       </div>
 
-      <div className="text-center mt-2">
-        <p className="text-[11px] text-[var(--muted)] select-none">
-          Chats are stored only in your browser · server does not log message contents
-          {onOpenSponsors && (
+      <div
+        onMouseEnter={() => setIsSponsorPaused(true)}
+        onMouseLeave={() => setIsSponsorPaused(false)}
+        onFocus={() => setIsSponsorPaused(true)}
+        onBlur={() => setIsSponsorPaused(false)}
+        className="text-center mt-2"
+      >
+        <p className="text-[11px] text-[var(--muted)] select-none flex flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5">
+          <span>Chats are stored only in your browser · server does not log message contents</span>
+          {onOpenSponsors && activeComposerSponsor && (
             <>
-              {' '}
-              <span aria-hidden="true">·</span>{' '}
+              <span aria-hidden="true">·</span>
+              <span>Sponsored:</span>
+              <a
+                href={activeComposerSponsor.url}
+                target="_blank"
+                rel="noopener noreferrer sponsored"
+                onClick={() => trackAdClick(activeComposerSponsor, 'composer_bar')}
+                className="font-medium text-[var(--text)] hover:text-[var(--accent)] hover:underline transition-colors"
+              >
+                {activeComposerSponsor.name}
+              </a>
+              <span aria-hidden="true">·</span>
               <button
                 type="button"
                 onClick={onOpenSponsors}
                 className="font-medium text-[var(--accent)] hover:underline cursor-pointer"
               >
-                Sponsors
+                All ({SPONSOR_LINKS.length})
               </button>
             </>
           )}
